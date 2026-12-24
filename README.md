@@ -15,6 +15,7 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 - **Code Search**: one search bar for Apex classes, triggers, Lightning Web Components, Aura components, Visualforce pages and components, and static resources. Search by name or by any text inside the code.
 - **Find a debug message**: paste a line from a debug log and Code Search finds the code that printed it, opened at the right line.
 - **Apex Classes and Triggers**: code viewer with syntax highlighting and code coverage.
+- **Lightning Web Components, Aura Components, Visualforce Pages and Components**: browse each type, open a bundle and switch between its files, with line numbers, copy and download.
 - **Flows**: definitions, versions and a metadata summary.
 
 **Debug**
@@ -36,7 +37,7 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 - The left menu can be hidden to get more space.
 
 **Utilities**
-- JSON Formatter and SOQL Formatter. These work offline.
+- JSON Formatter, SOQL Formatter and Apex Formatter. These work offline. The Apex Formatter fixes indentation, braces and spacing without changing the code itself.
 - Settings, with backup and restore of your saved queries.
 
 ## Installation
@@ -97,7 +98,7 @@ The end-to-end tests use Playwright. Run `npx playwright install chromium` once,
 extension/
   manifest.json
   background/     service worker: the only place that reads the session and calls Salesforce
-  lib/            shared modules (API client, SOQL tools, autocomplete, code search, log parser, editor)
+  lib/            shared modules (API client, SOQL tools, autocomplete, code search, Apex formatter, log parser, editor)
   popup/          toolbar popup
   workspace/      main workspace page
     tools/        one module per tool

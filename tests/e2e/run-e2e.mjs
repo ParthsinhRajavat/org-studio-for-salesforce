@@ -336,6 +336,30 @@ await step('Apex triggers: events', async () => {
   await tool.getByText('CaseHandler.run').waitFor({ timeout: 10000 });
 });
 
+await step('Code browsers: Lightning Web Components files, Aura empty list, Visualforce page markup', async () => {
+  await nav(page, 'Lightning Web Components');
+  const lwc = page.locator('.tool[data-tool="lwc"]');
+  await lwc.locator('td', { hasText: 'invoiceButton' }).click({ timeout: 10000 });
+  assert(await lwc.locator('td', { hasText: 'pkgWidget' }).count() === 0, 'installed package component hidden');
+  await lwc.locator('.file-pill', { hasText: 'invoiceButton.html' }).waitFor({ timeout: 10000 });
+  assert(await lwc.locator('.file-pill.active').innerText() === 'invoiceButton.html', 'markup file first');
+  await lwc.locator('.file-pill', { hasText: 'invoiceButton.js' }).click();
+  await lwc.locator('.code-numbered', { hasText: 'User has clicked the button' }).waitFor({ timeout: 10000 });
+  await lwc.getByText('Include installed packages').click();
+  await lwc.locator('td', { hasText: 'pkgWidget' }).waitFor({ timeout: 10000 });
+
+  await nav(page, 'Aura Components');
+  await page.locator('.tool[data-tool="aura"]').getByText('No rows.').waitFor({ timeout: 10000 });
+
+  await nav(page, 'Visualforce Pages');
+  const vf = page.locator('.tool[data-tool="vf-pages"]');
+  await vf.locator('td', { hasText: 'InvoicePdf' }).first().click({ timeout: 10000 });
+  await vf.locator('.code-numbered', { hasText: '<h1>Invoice</h1>' }).waitFor({ timeout: 10000 });
+
+  await nav(page, 'Visualforce Components');
+  await page.locator('.tool[data-tool="vf-components"]').getByText('No rows.').waitFor({ timeout: 10000 });
+});
+
 await step('Flows: definitions, versions, metadata summary', async () => {
   await nav(page, 'Flows');
   const tool = page.locator('.tool[data-tool="flows"]');
@@ -409,6 +433,15 @@ await step('SOQL formatter', async () => {
   await tool.getByRole('button', { name: 'Format' }).click();
   const out = await tool.locator('textarea[aria-label="Formatted SOQL"]').inputValue();
   assert(out === "SELECT id\nFROM account\nWHERE\n  name = 'x'\n  AND type = NULL", `output: ${out}`);
+});
+
+await step('Apex formatter', async () => {
+  await nav(page, 'Apex Formatter');
+  const tool = page.locator('.tool[data-tool="apex-format"]');
+  await tool.locator('textarea[aria-label="Apex input"]').fill("public class A{\npublic void run(){if(x){y();}else{z();}}\n}");
+  await tool.getByRole('button', { name: 'Format' }).click();
+  const out = await tool.locator('textarea[aria-label="Formatted Apex"]').inputValue();
+  assert(out === 'public class A {\n    public void run() {\n        if (x) {\n            y();\n        } else {\n            z();\n        }\n    }\n}\n', `output: ${out}`);
 });
 
 await step('Settings: save page size, backup export, clear history', async () => {
