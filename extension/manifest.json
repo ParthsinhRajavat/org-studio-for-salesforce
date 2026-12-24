@@ -20,7 +20,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Org Studio",
+    "default_title": "Org Studio for Salesforce",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

@@ -521,7 +521,7 @@ function renderWorkTabs() {
 function renderLanding() {
   const list = h('div', { class: 'landing-orgs' }, spinner('Looking for logged-in orgs…'));
   replace(els.host, h('div', { class: 'landing' },
-    h('h1', {}, 'Org Studio'),
+    h('h1', {}, 'Org Studio for Salesforce'),
     h('p', { class: 'muted' }, 'Uses your existing Salesforce browser login. Pick an org below, or use the local utilities on the left.'),
     list));
   sendToBackground({ type: 'list-orgs' }).then((orgs) => {

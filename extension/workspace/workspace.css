@@ -272,6 +272,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .brand img { border-radius: 6px; background: #fff; padding: 2px; }
 .app-name { font-size: 16px; font-weight: 600; color: #fff; }
+.app-name-sub { font-size: 12px; font-weight: 400; opacity: 0.8; }
 .header-icon {
   width: 34px;
   height: 34px;

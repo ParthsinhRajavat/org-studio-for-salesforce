@@ -1,6 +1,6 @@
 # Org Studio for Salesforce
 
-Org Studio is a Chrome extension for Salesforce developers and admins. It puts the everyday developer tools in one browser tab: SOQL, code search, debug logs, Anonymous Apex, REST calls, schema and metadata.
+Org Studio for Salesforce is a Chrome extension for Salesforce developers and admins. It puts the everyday developer tools in one browser tab: SOQL, code search, debug logs, Anonymous Apex, REST calls, schema and metadata.
 
 It uses the Salesforce login you already have in Chrome. There is no separate login, no Connected App, no server and no tracking. Everything runs locally in your browser.
 
@@ -46,7 +46,7 @@ Org Studio is not on the Chrome Web Store. Install it from this repository:
 
 1. Download this repository (**Code > Download ZIP**) and unzip it, or clone it:
    ```
-   git clone https://github.com/Parthsinh76/org-studio.git
+   git clone https://github.com/Parthsinh76/org-studio-for-salesforce.git
    ```
 2. Open `chrome://extensions` in Chrome.
 3. Turn on **Developer mode** (top right).
