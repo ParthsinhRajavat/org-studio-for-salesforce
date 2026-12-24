@@ -1,0 +1,17 @@
+{
+  "name": "org-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Org Studio: Chrome extension with developer tools for Salesforce (Manifest V3, no runtime dependencies).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "node tests/e2e/run-e2e.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Parthsinh76/org-studio.git"
+  }
+}
