@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Org Studio</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="workspace.css">
+</head>
+<body>
+  <header class="global-header">
+    <div class="brand">
+      <img src="../icons/icon32.png" alt="" width="26" height="26">
+      <span class="app-name">Org Studio</span>
+    </div>
+    <nav class="context-bar" aria-label="Open orgs">
+      <div class="org-tabs" id="org-tabs"></div>
+    </nav>
+    <form class="global-search" id="global-search" role="search" hidden>
+      <span class="global-search-icon" aria-hidden="true">⌕</span>
+      <input type="search" id="global-search-input" placeholder="Search code: a name, any code text or a debug message…" aria-label="Search code and metadata" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
+    </form>
+    <span class="spacer"></span>
+    <div id="theme-host"></div>
+    <button type="button" class="header-icon" id="open-settings" title="Settings and data" aria-label="Settings">⚙</button>
+  </header>
+  <div class="org-banner" id="org-banner" hidden></div>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Tools"></aside>
+    <button type="button" class="sidebar-handle" id="toggle-sidebar" aria-controls="sidebar" aria-expanded="true" aria-label="Hide menu"><span class="sidebar-arrow" aria-hidden="true"></span></button>
+    <div class="main-col">
+      <div class="work-tabs" id="work-tabs" role="tablist" aria-label="Open tabs" hidden></div>
+      <main class="content" id="tool-host" tabindex="-1"></main>
+    </div>
+  </div>
+  <script type="module" src="workspace.js"></script>
+</body>
+</html>
