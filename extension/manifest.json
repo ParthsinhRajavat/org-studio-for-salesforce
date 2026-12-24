@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Org Studio for Salesforce",
+  "short_name": "Org Studio",
+  "version": "1.0.0",
+  "description": "Developer tools for Salesforce: SOQL, code search, debug logs, Anonymous Apex, REST, metadata and schema, using your existing browser login.",
+  "minimum_chrome_version": "120",
+  "permissions": ["cookies", "storage", "activeTab"],
+  "host_permissions": [
+    "https://*.salesforce.com/*",
+    "https://*.force.com/*",
+    "https://*.salesforce-setup.com/*",
+    "https://*.visualforce.com/*",
+    "https://*.cloudforce.com/*",
+    "https://*.salesforce.mil/*",
+    "https://*.crmforce.mil/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Org Studio",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
