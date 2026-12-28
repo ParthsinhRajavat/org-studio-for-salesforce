@@ -15,6 +15,9 @@
     "https://*.salesforce.mil/*",
     "https://*.crmforce.mil/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
   "background": {
     "service_worker": "background/service-worker.js",
     "type": "module"

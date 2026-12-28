@@ -3,3 +3,6 @@ tests/e2e/artifacts/
 *.zip
 *.crx
 *.pem
+# Salesforce CLI / editor caches (contain org ids and metadata)
+.sf/
+.sfdx/

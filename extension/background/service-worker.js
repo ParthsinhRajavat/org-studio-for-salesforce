@@ -8,6 +8,7 @@ import {
   orgIdFromSessionValue,
   extractRecordId
 } from '../lib/salesforce-hosts.js';
+import { needsConfirmation, isAllowedMetadataBody } from '../lib/request-guard.js';
 
 const REQUEST_TIMEOUT_MS = 120000;
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD']);
@@ -137,6 +138,12 @@ function validateTarget(host, path) {
   if (typeof path !== 'string' || !path.startsWith('/services/') || path.includes('\\') || /\s/.test(path)) {
     throw new ProxyError('Path must start with /services/ and contain no spaces.', 'BLOCKED_PATH');
   }
+  // fetch() resolves "..", "%2e%2e" and similar before sending, so check the path the browser will
+  // really request: it must stay on the same host and still be under /services/.
+  const resolved = new URL(path, `https://${host}`);
+  if (resolved.host !== host || !resolved.pathname.startsWith('/services/') || /(^|\/)\.\.?(\/|$)|%2e/i.test(path.split('?')[0])) {
+    throw new ProxyError('Path must stay under /services/ (no "..").', 'BLOCKED_PATH');
+  }
 }
 
 async function requireSession(host) {
@@ -155,7 +162,11 @@ async function timedFetch(url, init) {
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   const started = performance.now();
   try {
-    const response = await fetch(url, { ...init, credentials: 'omit', cache: 'no-store', signal: controller.signal });
+    // redirect 'manual': the session header must never follow a redirect to another address.
+    const response = await fetch(url, { ...init, credentials: 'omit', cache: 'no-store', redirect: 'manual', signal: controller.signal });
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      throw new ProxyError('Salesforce answered with a redirect. Org Studio does not follow redirects with your session. Refresh the org in a browser tab and retry.', 'REDIRECT');
+    }
     const body = await response.text();
     const headers = {};
     response.headers.forEach((value, name) => {
@@ -170,6 +181,7 @@ async function timedFetch(url, init) {
       durationMs: Math.round(performance.now() - started)
     };
   } catch (error) {
+    if (error instanceof ProxyError) throw error;
     if (error.name === 'AbortError') {
       throw new ProxyError(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000} s.`, 'TIMEOUT');
     }
@@ -179,12 +191,18 @@ async function timedFetch(url, init) {
   }
 }
 
-async function proxyRequest({ host, method = 'GET', path, headers = {}, body }) {
+async function proxyRequest({ host, method = 'GET', path, headers = {}, body, confirmed }) {
   const verb = String(method).toUpperCase();
   if (!ALLOWED_METHODS.has(verb)) {
     throw new ProxyError(`Method not allowed: ${verb}`, 'BAD_METHOD');
   }
   validateTarget(host, path);
+  // Second safety net behind the confirmation dialog: a write (or an Anonymous Apex run, which is a GET)
+  // is only sent when the tool says the user confirmed it. A link click or a tool that forgot the dialog
+  // is refused here.
+  if (needsConfirmation(verb, path) && confirmed !== true) {
+    throw new ProxyError('This call changes the org or runs Apex and was not confirmed. Nothing was sent.', 'NOT_CONFIRMED');
+  }
   const session = await requireSession(host);
   const requestHeaders = {};
   for (const [name, value] of Object.entries(headers || {})) {
@@ -207,8 +225,9 @@ async function proxyMetadata({ host, apiVersion, bodyXml }) {
   if (!/^\d{2,3}\.0$/.test(String(apiVersion))) {
     throw new ProxyError(`Invalid API version: ${apiVersion}`, 'BAD_VERSION');
   }
-  if (typeof bodyXml !== 'string' || !bodyXml.startsWith('<met:')) {
-    throw new ProxyError('Invalid Metadata API request body.', 'BAD_BODY');
+  // Read-only: only describeMetadata, listMetadata and readMetadata, one operation per call.
+  if (!isAllowedMetadataBody(bodyXml)) {
+    throw new ProxyError('Invalid Metadata API request body (only describe, list and read are allowed).', 'BAD_BODY');
   }
   const path = `/services/Soap/m/${apiVersion}`;
   validateTarget(host, path);

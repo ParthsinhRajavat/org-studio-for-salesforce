@@ -47,15 +47,18 @@ export class SfClient {
   }
 
   // Raw call: returns { status, statusText, headers, body, durationMs, size } without throwing on HTTP errors.
-  raw(method, path, { headers = {}, body } = {}) {
-    return sendToBackground({ type: 'sf-request', host: this.host, method, path, headers, body });
+  // confirmed: true only after ctx.confirmWrite said yes; the service worker refuses writes and
+  // Anonymous Apex runs without it (lib/request-guard.js).
+  raw(method, path, { headers = {}, body, confirmed = false } = {}) {
+    return sendToBackground({ type: 'sf-request', host: this.host, method, path, headers, body, confirmed: confirmed === true });
   }
 
-  async request(method, path, { headers = {}, body } = {}) {
+  async request(method, path, { headers = {}, body, confirmed = false } = {}) {
     const hasBody = body !== undefined && body !== null;
     const response = await this.raw(method, path, {
       headers: { Accept: 'application/json', ...(hasBody ? { 'Content-Type': 'application/json' } : {}), ...headers },
-      body: hasBody ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined
+      body: hasBody ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+      confirmed
     });
     const data = response.body ? tryParseJson(response.body) : null;
     if (response.status >= 400) throw errorFromResponse(response, data);
@@ -80,7 +83,7 @@ export class SfClient {
   clearCache() {
     this.cache.clear();
   }
-
+  
   versions() {
     return this.cached('versions', () => this.get('/services/data/'));
   }
