@@ -48,7 +48,7 @@ Org Studio is not on the Chrome Web Store. Install it from this repository:
 
 1. Download this repository (**Code > Download ZIP**) and unzip it, or clone it:
    ```
-   git clone https://github.com/Parthsinh76/org-studio-for-salesforce.git
+   git clone https://github.com/ParthsinhRajavat/org-studio-for-salesforce.git
    ```
 2. Open `chrome://extensions` in Chrome.
 3. Turn on **Developer mode** (top right).
