@@ -2,12 +2,13 @@
 
 import { h, replace, button, spinner, errorBox, emptyState, dataTable, badge, download, timestampForFile } from '../../lib/dom.js';
 import { toCsv } from '../../lib/records.js';
-import { toolHeader, flag, select, objectPicker } from './common.js';
+import { toolHeader, flag, select, objectPicker, latestOnlyView } from './common.js';
 
 export default {
   async create(ctx) {
     const { client } = ctx;
     const output = h('div', { class: 'stack' }, emptyState('Pick an object to inspect its record types and picklists.'));
+    const outputView = latestOnlyView(output);
     const picker = await objectPicker(client, { onPick: (name) => inspect(name) });
 
     const el = h('div', { class: 'stack' },
@@ -17,13 +18,15 @@ export default {
     );
 
     async function inspect(name) {
+      const draw = outputView.start();
       picker.setValue(name);
-      replace(output, spinner(`Loading ${name}…`));
+      draw(spinner(`Loading ${name}…`));
       try {
         const describe = await client.describe(name);
+        if (!draw.isCurrent()) return;
         render(describe);
       } catch (error) {
-        replace(output, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
@@ -31,6 +34,7 @@ export default {
       const recordTypes = describe.recordTypeInfos || [];
       const picklistFields = describe.fields.filter((field) => ['picklist', 'multipicklist'].includes(field.type));
       const valuesHost = h('div', { class: 'stack' });
+      const valuesView = latestOnlyView(valuesHost);
       const rtSelect = select(
         [['', 'All values (object describe)'], ...recordTypes.filter((rt) => rt.available !== false).map((rt) => [rt.recordTypeId, `${rt.name}${rt.master ? ' (Master)' : ''}`])],
         { label: 'Record type', onChange: (value) => showValues(value), className: 'input' }
@@ -84,19 +88,20 @@ export default {
       }
 
       async function showValues(recordTypeId) {
+        const draw = valuesView.start();
         if (!picklistFields.length) {
-          replace(valuesHost, emptyState('This object has no picklist fields.'));
+          draw(emptyState('This object has no picklist fields.'));
           return;
         }
         if (!recordTypeId) {
-          replace(valuesHost, h('div', { class: 'grid-2' }, picklistFields.map((field) => fieldCard(field, field.picklistValues || []))));
+          draw(h('div', { class: 'grid-2' }, picklistFields.map((field) => fieldCard(field, field.picklistValues || []))));
           return;
         }
-        replace(valuesHost, spinner('Loading picklist values for the record type…'));
+        draw(spinner('Loading picklist values for the record type…'));
         try {
           const data = await client.get(`${client.base}/ui-api/object-info/${describe.name}/picklist-values/${recordTypeId}`);
           const byField = data.picklistFieldValues || {};
-          replace(valuesHost, h('div', { class: 'grid-2' }, picklistFields.map((field) => {
+          draw(h('div', { class: 'grid-2' }, picklistFields.map((field) => {
             const info = byField[field.name];
             if (!info) return fieldCard(field, [], 'not in UI API response');
             const values = (info.values || []).map((value) => ({
@@ -108,7 +113,7 @@ export default {
             return fieldCard(field, values, `${values.length} of ${total} active values for this record type`);
           })));
         } catch (error) {
-          replace(valuesHost, errorBox(error));
+          draw(errorBox(error));
         }
       }
 

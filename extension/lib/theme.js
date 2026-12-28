@@ -5,7 +5,7 @@ import { saveSettings } from './storage.js';
 
 export const THEMES = [
   { value: 'light', label: 'Light', icon: '☀' },
-  { value: 'system', label: 'System', icon: '◐' },
+  { value: 'system', label: 'System', icon: '' /* drawn in CSS: half-filled circle */ },
   { value: 'dark', label: 'Dark', icon: '☾' }
 ];
 
@@ -34,7 +34,7 @@ export function themeSwitch(current, { compact = false } = {}) {
         render(theme.value);
         await saveSettings({ theme: theme.value });
       }
-    }, h('span', { 'aria-hidden': 'true' }, theme.icon), compact ? null : h('span', { class: 'theme-label' }, theme.label)));
+    }, h('span', { class: `theme-icon theme-icon-${theme.value}`, 'aria-hidden': 'true' }, theme.icon), compact ? null : h('span', { class: 'theme-label' }, theme.label)));
   }
   render(current);
   group.sync = render;

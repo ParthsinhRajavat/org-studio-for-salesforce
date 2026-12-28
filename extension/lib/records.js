@@ -44,14 +44,19 @@ export function cellText(value) {
   return String(value);
 }
 
-function csvCell(value) {
-  let text = value && typeof value === 'object' && value.subquery
-    ? JSON.stringify(value.records.map((record) => flattenRecord(record)))
-    : cellText(value);
-  // Stops spreadsheets from running a cell as a formula; numbers like -5 stay as they are.
-  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) {
-    text = `'${text}`;
+// Stops spreadsheets from running a cell as a formula; numbers like -5 stay as they are.
+// Also catches leading spaces / line breaks before the sign and full-width signs (＝＋－＠).
+export function guardFormula(text) {
+  if (/^[\s\u3000]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) {
+    return `'${text}`;
   }
+  return text;
+}
+
+function csvCell(value) {
+  const text = guardFormula(value && typeof value === 'object' && value.subquery
+    ? JSON.stringify(value.records.map((record) => flattenRecord(record)))
+    : cellText(value));
   return /[",\n\r]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -66,11 +71,10 @@ export function toCsv(rows, columns = collectColumns(rows)) {
 // Tab-separated text: pastes straight into Excel / Google Sheets cells. Same formula guard as CSV.
 export function toTsv(rows, columns = collectColumns(rows)) {
   const cell = (value) => {
-    let text = value && typeof value === 'object' && value.subquery
+    const text = value && typeof value === 'object' && value.subquery
       ? JSON.stringify(value.records.map((record) => flattenRecord(record)))
       : cellText(value);
-    if (/^[=+\-@]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
-    return text.replace(/[\t\r\n]+/g, ' ');
+    return guardFormula(text.replace(/[\t\r\n]+/g, ' '));
   };
   return [columns.join('\t'), ...rows.map((row) => columns.map((column) => cell(row[column])).join('\t'))].join('\n');
 }

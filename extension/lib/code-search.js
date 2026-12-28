@@ -28,6 +28,8 @@ export function parseSearchInput(raw) {
   return { needle: text.trim(), logLine, fromLog };
 }
 
+const MAX_FUZZY_TOKENS = 16;
+
 export function searchTokens(needle) {
   const seen = new Set();
   return (String(needle).toLowerCase().match(/[a-z0-9_]+/g) || [])
@@ -40,8 +42,12 @@ export function searchTokens(needle) {
 export function searchCode(files, input, { maxHits = 2000 } = {}) {
   const { needle, logLine, fromLog } = typeof input === 'string' ? parseSearchInput(input) : input;
   const lower = needle.toLowerCase();
-  const tokens = searchTokens(needle);
+  // Word matching uses at most the 16 longest words (the most telling ones): a message with a printed record
+  // can have hundreds of words, and checking each against every line of code froze the page.
+  const allTokens = searchTokens(needle);
+  const tokens = allTokens.length > MAX_FUZZY_TOKENS ? [...allTokens].sort((a, b) => b.length - a.length).slice(0, MAX_FUZZY_TOKENS) : allTokens;
   const fuzzy = tokens.length >= 2;
+  const needed = Math.max(2, Math.ceil(tokens.length * 0.6));
   const hits = [];
   let total = 0;
   if (!lower) return { hits, total, needle, logLine, fromLog, truncated: false };
@@ -57,9 +63,13 @@ export function searchCode(files, input, { maxHits = 2000 } = {}) {
         score = 100;
         exact = true;
       } else if (fuzzy) {
-        const found = tokens.filter((token) => lineLower.includes(token)).length;
+        // Stops as soon as the line can no longer reach 60 % of the words (most lines hold none).
+        let found = 0;
+        for (let t = 0; t < tokens.length && found + (tokens.length - t) >= needed; t += 1) {
+          if (lineLower.includes(tokens[t])) found += 1;
+        }
         const coverage = found / tokens.length;
-        if (found >= 2 && coverage >= 0.6) score = Math.round(40 + 40 * coverage);
+        if (found >= needed) score = Math.round(40 + 40 * coverage);
       }
       if (!score) continue;
       if (fromLog && /\bdebug\b/i.test(line)) score += 8;
@@ -75,20 +85,31 @@ export function searchCode(files, input, { maxHits = 2000 } = {}) {
 
 // Nothing found: the message probably starts with a fixed label and ends with a runtime
 // value (e.g. 'Account: ' + acc). Try the longest leading part of the message, word by word.
+// Every cut starts the same way, so a line can only match if it holds the shortest cut: the code is read
+// once to find those lines, and only they are tried against the longer cuts. (Reading every file again
+// for every cut froze the page for many seconds on messages with many separators, like a printed record.)
 function prefixFallback(files, needle, fromLog, hits) {
   const cuts = [];
   const pattern = /[\s:=,({\[\-]+/g;
   let match;
   while ((match = pattern.exec(needle))) if (match.index >= 6) cuts.push(needle.slice(0, match.index));
+  if (!cuts.length) return 0;
+  const shortest = cuts[0].toLowerCase();
+  const candidates = [];
+  for (const file of files) {
+    String(file.text || '').split('\n').forEach((line, index) => {
+      const lineLower = line.toLowerCase();
+      if (!lineLower.includes(shortest)) return;
+      if (fromLog && !/debug|log|print/i.test(line)) return;
+      candidates.push({ file, line, index, lineLower });
+    });
+  }
+  if (!candidates.length) return 0;
   for (const prefix of cuts.reverse()) {
     const lower = prefix.toLowerCase();
-    for (const file of files) {
-      String(file.text || '').split('\n').forEach((line, index) => {
-        const lineLower = line.toLowerCase();
-        if (!lineLower.includes(lower)) return;
-        if (fromLog && !/debug|log|print/i.test(line)) return;
-        hits.push({ key: file.key, type: file.type, name: file.name, path: file.path, line: index + 1, text: line.trim().slice(0, 240), score: 30 + Math.min(20, prefix.length), exact: false, prefix });
-      });
+    for (const { file, line, index, lineLower } of candidates) {
+      if (!lineLower.includes(lower)) continue;
+      hits.push({ key: file.key, type: file.type, name: file.name, path: file.path, line: index + 1, text: line.trim().slice(0, 240), score: 30 + Math.min(20, prefix.length), exact: false, prefix });
     }
     if (hits.length) return hits.length;
   }

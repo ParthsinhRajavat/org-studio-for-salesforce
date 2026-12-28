@@ -2,7 +2,7 @@
 
 import { h, replace, button, spinner, errorBox, emptyState, dataTable, jsonTree, tabs, keyValueTable, openDialog, badge, debounce, download, timestampForFile } from '../../lib/dom.js';
 import { toCsv } from '../../lib/records.js';
-import { toolHeader, check, flag } from './common.js';
+import { toolHeader, check, flag, latestOnlyView } from './common.js';
 
 function fieldType(field) {
   if (['string', 'textarea', 'url', 'email', 'phone', 'encryptedstring'].includes(field.type)) return `${field.type}(${field.length})`;
@@ -24,6 +24,7 @@ export default {
     const list = h('div', { class: 'list', role: 'listbox', 'aria-label': 'Objects' });
     const count = h('div', { class: 'list-count' });
     const detail = h('div', { class: 'stack' }, emptyState('Select an object.'));
+    const detailView = latestOnlyView(detail);
     let objects = [];
     let selected = null;
 
@@ -55,14 +56,16 @@ export default {
     queryableOnly.input.addEventListener('change', renderList);
 
     async function openObject(name) {
+      const draw = detailView.start();
       selected = name;
       renderList();
-      replace(detail, spinner(`Describing ${name}…`));
+      draw(spinner(`Describing ${name}…`));
       try {
         const describe = await client.describe(name);
+        if (!draw.isCurrent()) return;
         renderDetail(describe);
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

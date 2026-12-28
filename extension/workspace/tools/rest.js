@@ -3,8 +3,9 @@
 import { h, replace, button, spinner, errorBox, emptyState, tabs, codeBlock, jsonTree, copyText, formatBytes, formatDateTime, promptText, toast } from '../../lib/dom.js';
 import { createCodeEditor } from '../../lib/editor.js';
 import { highlightJson, highlightXml, escapeHtml } from '../../lib/highlight.js';
-import { parseJson, tryParseJson } from '../../lib/json-tools.js';
+import { parseJson } from '../../lib/json-tools.js';
 import { addHistory, getHistory, deleteHistoryItem, getSaved, saveItem, deleteSaved } from '../../lib/storage.js';
+import { needsConfirmation, isApexExecutePath, isApexTestRunPath, isSafeLinkPath, stripSecretHeaders } from '../../lib/request-guard.js';
 import { toolHeader, select } from './common.js';
 
 const METHODS = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD'];
@@ -56,7 +57,8 @@ export default {
     const sidePanel = h('div', { class: 'stack' });
     const sendButton = button('Send', () => send(), { kind: 'primary', icon: '➤' });
     path.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') send();
+      // Ignore Enter while a request is still running (pressing it twice must not send twice).
+      if (event.key === 'Enter' && !sendButton.disabled) send();
     });
 
     const el = h('div', { class: 'stack' },
@@ -99,14 +101,22 @@ export default {
       if (sendsBody && !contentTypeSet) {
         const parsed = parseJson(bodyText);
         if (!parsed.ok) {
-          replace(response, errorBox(new Error(`Body is not valid JSON (line ${parsed.line}, column ${parsed.column}): ${parsed.message}`)));
+          // Chrome does not always say where the error is; then only the message is shown (never "line null").
+          replace(response, errorBox(new Error(`Body is not valid JSON${parsed.line ? ` (line ${parsed.line}, column ${parsed.column})` : ''}: ${parsed.message}`)));
           return;
         }
         headers['Content-Type'] = 'application/json';
       }
-      if (verb !== 'GET' && verb !== 'HEAD') {
-        const details = `${verb} ${target}${sendsBody ? `\n\n${bodyText.slice(0, 2000)}` : ''}`;
-        if (!(await ctx.confirmWrite(details, `Confirm ${verb} request`))) {
+      // Writes and Apex runs (Anonymous Apex or tests, also as a GET) are confirmed first.
+      const confirmed = needsConfirmation(verb, target);
+      if (confirmed) {
+        const anonymous = isApexExecutePath(target);
+        const tests = !anonymous && isApexTestRunPath(target);
+        const apexNote = anonymous ? 'This GET runs Anonymous Apex in the org (it can change data).\n\n'
+          : tests ? 'This request starts an Apex test run in the org (it runs code and uses the test queue).\n\n' : '';
+        const details = `${apexNote}${verb} ${target}${sendsBody ? `\n\n${bodyText.slice(0, 2000)}` : ''}`;
+        const title = anonymous ? 'Run Anonymous Apex' : tests ? 'Run Apex tests' : `Confirm ${verb} request`;
+        if (!(await ctx.confirmWrite(details, title))) {
           toast('Request cancelled.', 'warn');
           return;
         }
@@ -115,10 +125,13 @@ export default {
       sendButton.disabled = true;
       replace(response, spinner(`${verb} ${target}`));
       try {
-        const result = await client.raw(verb, target, { headers, body: sendsBody ? bodyText : undefined });
-        await addHistory('rest', { method: verb, path: target, headers: headersInput.value, body: sendsBody ? bodyText : '', orgId: org.orgId });
+        const result = await client.raw(verb, target, { headers, body: sendsBody ? bodyText : undefined, confirmed });
         renderResponse(result);
-        renderSide();
+        // Saved after showing the response: if local storage is full, a write that worked in Salesforce
+        // must not look failed (the user could send it again and create duplicates).
+        addHistory('rest', { method: verb, path: target, headers: headersInput.value, body: sendsBody ? bodyText : '', orgId: org.orgId })
+          .then(() => renderSide())
+          .catch((error) => toast(`Request done, but history could not be saved: ${error.message}`, 'warn'));
       } catch (error) {
         replace(response, errorBox(error));
       } finally {
@@ -126,18 +139,29 @@ export default {
       }
     }
 
+    // Links come from the answer (org data), so only plain REST reads are sent by a click. Anything else
+    // (custom Apex REST, Anonymous Apex) is only filled in; the user sends it on purpose.
     function linkTo(target) {
       method.value = 'GET';
       path.value = target;
-      send();
+      if (isSafeLinkPath(target)) send();
+      else toast('Link filled in but not sent: it is not a standard REST read. Check it, then press Send.', 'warn', 6000);
     }
 
     function renderResponse(result) {
       const ok = result.status < 400;
       const contentType = result.headers['content-type'] || '';
-      const parsed = result.body ? tryParseJson(result.body) : undefined;
+      // parseJson keeps long numbers exact (12345678901234567890 is not rounded) for Body, Tree and Copy.
+      const exact = result.body ? parseJson(result.body) : null;
+      const parsed = exact?.ok ? exact.value : undefined;
+      let prettyText = '';
+      try {
+        prettyText = parsed !== undefined ? JSON.stringify(parsed, null, 2) : '';
+      } catch {
+        prettyText = result.body; // nested too deeply to indent: show it as sent
+      }
       const pretty = () => {
-        if (parsed !== undefined) return codeBlock(highlightJson(JSON.stringify(parsed, null, 2)));
+        if (parsed !== undefined) return codeBlock(highlightJson(prettyText));
         if (/xml/.test(contentType)) return codeBlock(highlightXml(result.body));
         return codeBlock(escapeHtml(result.body || '(empty body)'), { className: 'wrap' });
       };
@@ -149,7 +173,7 @@ export default {
             h('span', {}, formatBytes(result.size)),
             h('span', { class: 'mono' }, contentType),
             h('span', { class: 'spacer' }),
-            button('Copy body', () => copyText(parsed !== undefined ? JSON.stringify(parsed, null, 2) : result.body), { kind: 'ghost' })
+            button('Copy body', () => copyText(parsed !== undefined ? prettyText : result.body), { kind: 'ghost' })
           ),
           tabs([
             { id: 'pretty', label: 'Body', render: pretty },
@@ -206,14 +230,25 @@ export default {
 
     renderSide();
 
+    // Reopened tab: the request typed last time comes back (not sent again).
+    const saved = ctx.savedState;
+    if (saved && typeof saved.path === 'string') {
+      if (METHODS.includes(saved.method)) method.value = saved.method;
+      path.value = saved.path;
+      if (typeof saved.headers === 'string') headersInput.value = saved.headers;
+      if (typeof saved.body === 'string') bodyEditor.value = saved.body;
+    }
+
     return {
       el,
+      // Remembered with the open tabs: method, path, headers (secret headers dropped) and body; never responses.
+      getState: () => ({ method: method.value, path: path.value, headers: stripSecretHeaders(headersInput.value), body: bodyEditor.value }),
       show(params) {
         if (params?.path) {
           method.value = params.method || 'GET';
           path.value = params.path;
           if (params.body) bodyEditor.value = params.body;
-          if (params.send && method.value === 'GET') send();
+          if (params.send && method.value === 'GET' && isSafeLinkPath(params.path)) send();
         }
       }
     };

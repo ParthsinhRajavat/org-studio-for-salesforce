@@ -63,7 +63,7 @@ const APEX_TYPES = new Set([
 
 export function highlightApex(text) {
   const source = String(text ?? '');
-  const pattern = /(\/\*[\s\S]*?(?:\*\/|$))|(\/\/[^\n]*)|('(?:\\.|[^'\\])*'?)|(\[\s*select[\s\S]*?\])|(@[A-Za-z_]\w*)|(\b\d+(?:\.\d+)?[lLdD]?\b)|([A-Za-z_]\w*)|(\s+)|([\s\S])/gi;
+  const pattern = /(\/\*[\s\S]*?(?:\*\/|$))|(\/\/[^\n]*)|('(?:\\.|[^'\\])*'?)|(\[\s*select[^\]]*\])|(@[A-Za-z_]\w*)|(\b\d+(?:\.\d+)?[lLdD]?\b)|([A-Za-z_]\w*)|(\s+)|([\s\S])/gi;
   let html = '';
   let match;
   while ((match = pattern.exec(source))) {

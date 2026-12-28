@@ -7,7 +7,7 @@ import { h, replace, button, spinner, errorBox, emptyState, badge, formatDateTim
 import { TYPES, TYPE_BY_ID, nameOf, languageFor, numberedCode, fileRank } from './code-types.js';
 import { isValidId } from '../../lib/salesforce-hosts.js';
 import { parseSearchInput, searchCode, groupHits, matchName } from '../../lib/code-search.js';
-import { check } from './common.js';
+import { check, salesforceUrl } from './common.js';
 
 const TREE_LIMIT = 200;
 const GROUP_LINES = 6;
@@ -69,17 +69,17 @@ export default {
     }
 
 
-    function visibleItems(type) {
+    function visibleItems(type, managedHidden = hideManaged()) {
       const entry = cache.lists?.[type.id];
       if (!entry?.items) return [];
-      return hideManaged() ? entry.items.filter((item) => !item.NamespacePrefix) : entry.items;
+      return managedHidden ? entry.items.filter((item) => !item.NamespacePrefix) : entry.items;
     }
 
 
     function loadLists() {
       if (cache.lists) return Promise.resolve(cache.lists);
       if (!cache.listsPromise) {
-        cache.listsPromise = (async () => {
+        const promise = (async () => {
           const lists = {};
           await Promise.all(TYPES.map(async (type) => {
             try {
@@ -89,10 +89,14 @@ export default {
               lists[type.id] = { items: [], error };
             }
           }));
-          cache.lists = lists;
-          cache.listsPromise = null;
+          // "Reload code" may have started a newer load meanwhile: only the current one fills the cache.
+          if (cache.listsPromise === promise) {
+            cache.lists = lists;
+            cache.listsPromise = null;
+          }
           return lists;
         })();
+        cache.listsPromise = promise;
       }
       return cache.listsPromise;
     }
@@ -113,19 +117,21 @@ export default {
       if (cache.code?.hideManaged === hideManaged()) return Promise.resolve(cache.code);
       if (cache.codePromise && cache.codeManaged !== hideManaged()) cache.codePromise = null;
       if (!cache.codePromise) {
-        cache.codeManaged = hideManaged();
-        cache.codePromise = (async () => {
-          const lists = await loadLists();
+        // The setting this load is for; the checkbox can change while it runs.
+        const managedHidden = hideManaged();
+        cache.codeManaged = managedHidden;
+        const promise = (async () => {
+          await loadLists();
           const files = [];
           const errors = [];
           const done = [];
           const report = () => { status.textContent = `Loading code… ${done.join(' · ')}`; };
           await Promise.all(TYPES.filter((type) => !type.noCode).map(async (type) => {
             try {
-              const items = visibleItems(type);
+              const items = visibleItems(type, managedHidden);
               const byId = new Map(items.map((item) => [item.Id, item]));
               if (type.bodyField) {
-                const where = hideManaged() ? ' WHERE NamespacePrefix = null' : '';
+                const where = managedHidden ? ' WHERE NamespacePrefix = null' : '';
                 const result = await client.queryAllPages(`SELECT Id, Name, NamespacePrefix, ${type.bodyField} FROM ${type.list.match(/FROM (\w+)/)[1]}${where}`, { maxRecords: 50000 });
                 for (const record of result.records) {
                   const text = record[type.bodyField] || '';
@@ -146,13 +152,17 @@ export default {
             }
             report();
           }));
-          cache.code = { files, errors, loadedAt: Date.now(), hideManaged: hideManaged() };
-          cache.codePromise = null;
-          return cache.code;
+          const code = { files, errors, loadedAt: Date.now(), hideManaged: managedHidden };
+          if (cache.codePromise === promise) {
+            cache.code = code;
+            cache.codePromise = null;
+          }
+          return code;
         })().catch((error) => {
-          cache.codePromise = null;
+          if (cache.codePromise === promise) cache.codePromise = null;
           throw error;
         });
+        cache.codePromise = promise;
       }
       return cache.codePromise;
     }
@@ -374,7 +384,7 @@ export default {
         item.NamespacePrefix ? badge(item.NamespacePrefix, 'warn') : null,
         item.IsValid === false ? badge('Invalid', 'danger') : null,
         h('span', { class: 'spacer' }),
-        h('a', { class: 'btn btn-ghost', href: `https://${client.host}/${item.Id}`, target: '_blank', rel: 'noopener noreferrer', title: 'Open in Salesforce Setup' }, 'Open in Setup ↗'));
+        h('a', { class: 'btn btn-ghost', href: salesforceUrl({ host: client.host }, item.Id), target: '_blank', rel: 'noopener noreferrer', title: 'Open in Salesforce Setup' }, 'Open in Setup ↗'));
       const meta = h('div', { class: 'muted small' }, [
         type.id === 'trigger' && item.TableEnumOrId ? `on ${item.TableEnumOrId}` : null,
         item.LastModifiedDate ? `Last modified ${formatDateTime(item.LastModifiedDate)}${item.LastModifiedBy?.Name ? ` by ${item.LastModifiedBy.Name}` : ''}` : null,
@@ -390,7 +400,7 @@ export default {
         if (state.selected?.item?.Id !== item.Id) return; // user clicked something else meanwhile
         let current = files.find((file) => file.path === focus.path) || files[0];
         const pills = h('div', { class: 'file-pills', role: 'tablist', 'aria-label': 'Files' });
-        const actions = h('div', { class: 'row' });
+        const actions = h('div', { class: 'row code-file-head' });
         const codeHost = h('div');
         const paintFile = () => {
           replace(pills, files.length > 1 ? files.map((file) => h('button', {
@@ -451,6 +461,11 @@ export default {
 
     paintList();
     loadLists().then(() => paintList());
+    // Reopened tab: the last search comes back (code is loaded when the tab is opened).
+    if (typeof ctx.savedState?.query === 'string' && ctx.savedState.query.trim()) {
+      state.query = ctx.savedState.query;
+      runSearch({ autoOpen: false });
+    }
 
     return {
       el,
@@ -464,7 +479,8 @@ export default {
         state.query = params.query;
         runSearch({ autoOpen: params.autoOpen !== false });
       },
-      query: () => state.query
+      query: () => state.query,
+      getState: () => (state.query ? { query: state.query } : null)
     };
   }
 };

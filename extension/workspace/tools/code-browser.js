@@ -5,7 +5,7 @@
 import { h, replace, button, spinner, errorBox, emptyState, dataTable, badge, formatDateTime, copyText, download } from '../../lib/dom.js';
 import { isValidId } from '../../lib/salesforce-hosts.js';
 import { TYPE_BY_ID, nameOf, languageFor, numberedCode, fileRank } from './code-types.js';
-import { toolHeader, check } from './common.js';
+import { toolHeader, check, salesforceUrl } from './common.js';
 
 // Setup page for each type. LWC and Aura bundles have no detail page of their own in Setup.
 const SETUP_PATH = {
@@ -64,7 +64,7 @@ export default {
       selectedId = item.Id;
       const name = nameOf(type, item);
       replace(detail, spinner(`Loading ${name}…`));
-      const setupUrl = `https://${client.host}${SETUP_PATH[type.id] || `/${item.Id}`}`;
+      const setupUrl = SETUP_PATH[type.id] ? `https://${client.host}${SETUP_PATH[type.id]}` : salesforceUrl({ host: client.host }, item.Id);
       const head = h('div', { class: 'detail-head' },
         h('span', { class: `nav-icon tree-icon type-${type.id}`, 'aria-hidden': 'true' }, type.icon),
         h('h2', { class: 'mono' }, name),
@@ -82,7 +82,7 @@ export default {
         if (selectedId !== item.Id) return; // another item was clicked meanwhile
         let current = files[0];
         const pills = h('div', { class: 'file-pills', role: 'tablist', 'aria-label': 'Files' });
-        const actions = h('div', { class: 'row' });
+        const actions = h('div', { class: 'row code-file-head' });
         const codeHost = h('div');
         const paint = () => {
           replace(pills, files.length > 1 ? files.map((file) => h('button', {

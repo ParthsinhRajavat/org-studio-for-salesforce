@@ -2,7 +2,7 @@
 
 import { h, replace, button, spinner, errorBox, emptyState, dataTable, keyValueTable, formatDateTime, badge, codeBlock, copyText, download, openDialog } from '../../lib/dom.js';
 import { highlightApex } from '../../lib/highlight.js';
-import { toolHeader, check } from './common.js';
+import { toolHeader, check, latestOnlyView } from './common.js';
 
 const TRIGGER_EVENTS = [
   ['UsageBeforeInsert', 'before insert'], ['UsageAfterInsert', 'after insert'],
@@ -21,6 +21,7 @@ export default {
       : 'SELECT Id, Name, NamespacePrefix, ApiVersion, Status, IsValid, LengthWithoutComments, LastModifiedDate, LastModifiedBy.Name FROM ApexClass ORDER BY Name';
     const tableHost = h('div', { class: 'stack' }, spinner(`Loading ${isTrigger ? 'triggers' : 'classes'}…`));
     const detail = h('div', { class: 'stack' }, emptyState(`Select a ${isTrigger ? 'trigger' : 'class'} to view its code.`));
+    const detailView = latestOnlyView(detail);
     let items = [];
     let hideManaged = true;
 
@@ -60,7 +61,8 @@ export default {
     }
 
     async function openItem(item) {
-      replace(detail, spinner(`Loading ${item.Name}…`));
+      const draw = detailView.start();
+      draw(spinner(`Loading ${item.Name}…`));
       try {
         const [result, coverageText] = await Promise.all([
           client.query(`SELECT Id, Body FROM ${entity} WHERE Id = '${item.Id}'`),
@@ -68,12 +70,13 @@ export default {
         ]);
         const body = result.records[0]?.Body || '';
         const hidden = body === '(hidden)';
-        replace(detail, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'row' },
             h('h2', { class: 'mono' }, item.Name),
             item.IsValid === false ? badge('Invalid', 'danger') : badge('Valid', 'success'),
-            badge(`v${item.ApiVersion}`, 'neutral'),
+            item.ApiVersion ? badge(`v${item.ApiVersion}`, 'neutral') : null,
             h('span', { class: 'spacer' }),
+            button('Where is this used', () => ctx.openTool('dependencies', { type: entity, name: item.Name }), { kind: 'ghost', title: 'What uses this code, and what it uses' }),
             button('Copy', () => copyText(body), { kind: 'ghost', disabled: hidden }),
             button('Download', () => download(`${item.Name}.${isTrigger ? 'trigger' : 'cls'}`, body), { kind: 'ghost', disabled: hidden })
           ),
@@ -88,11 +91,12 @@ export default {
           hidden ? h('div', { class: 'info-box' }, 'Code is hidden (managed package).') : codeBlock(highlightApex(body))
         ));
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
     async function searchCode() {
+      const draw = detailView.start();
       const input = h('input', { type: 'text', class: 'input input-mono', placeholder: 'Text to find (case-insensitive)', 'aria-label': 'Search text' });
       const text = await openDialog({
         title: `Search in ${isTrigger ? 'trigger' : 'class'} code`,
@@ -102,7 +106,7 @@ export default {
       });
       if (!text || !text.trim()) return;
       const needle = text.trim().toLowerCase();
-      replace(detail, spinner('Loading code bodies…'));
+      draw(spinner('Loading code bodies…'));
       try {
         const result = await client.queryAllPages(`SELECT Id, Name, Body FROM ${entity}${hideManaged ? ' WHERE NamespacePrefix = null' : ''} ORDER BY Name`, { maxRecords: 20000 });
         const hits = [];
@@ -112,7 +116,7 @@ export default {
             if (line.toLowerCase().includes(needle)) hits.push({ Name: record.Name, Id: record.Id, line: index + 1, text: line.trim().slice(0, 200) });
           });
         }
-        replace(detail, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('h2', {}, `“${text.trim()}”: ${hits.length} line${hits.length === 1 ? '' : 's'} in ${new Set(hits.map((hit) => hit.Id)).size} file(s)`),
           dataTable({
             columns: [
@@ -124,7 +128,7 @@ export default {
             onRowClick: (row) => openItem(items.find((item) => item.Id === row.Id) || row)
           })));
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

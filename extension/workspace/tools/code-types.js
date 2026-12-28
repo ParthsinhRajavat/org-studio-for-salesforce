@@ -53,15 +53,21 @@ export function languageFor(path, type) {
 }
 
 // Code with line numbers; marked lines get a background band, the focus line is scrolled into view.
-export function numberedCode(text, language, { marks = [], focus = null } = {}) {
+// bands: extra colored lines, e.g. [{ line: 4, kind: 'covered' }] for test coverage (class code-mark-<kind>).
+export function numberedCode(text, language, { marks = [], focus = null, bands = [] } = {}) {
   const lineCount = String(text).split('\n').length;
   const gutter = h('pre', { class: 'code-gutter', 'aria-hidden': 'true' }, Array.from({ length: lineCount }, (_, i) => i + 1).join('\n'));
   const code = h('pre', { class: 'code-body' });
   code.innerHTML = highlight(language, text); // highlight() escapes every token
   const markSet = new Set(marks);
-  const bands = [...markSet].filter((line) => line >= 1 && line <= lineCount).map((line) =>
+  const bandEls = [...markSet].filter((line) => line >= 1 && line <= lineCount).map((line) =>
     h('div', { class: `code-mark${line === focus ? ' focus' : ''}`, style: `top:${10 + (line - 1) * LINE_PX}px` }));
-  const wrap = h('div', { class: 'code-numbered', tabindex: '0', 'aria-label': 'Source code' }, h('div', { class: 'code-numbered-inner' }, ...bands, gutter, code));
+  for (const band of bands) {
+    if (band.line >= 1 && band.line <= lineCount && /^[a-z]+$/.test(band.kind)) {
+      bandEls.push(h('div', { class: `code-mark code-mark-${band.kind}`, style: `top:${10 + (band.line - 1) * LINE_PX}px` }));
+    }
+  }
+  const wrap = h('div', { class: 'code-numbered', tabindex: '0', 'aria-label': 'Source code' }, h('div', { class: 'code-numbered-inner' }, ...bandEls, gutter, code));
   if (focus) requestAnimationFrame(() => { wrap.scrollTop = Math.max(0, (focus - 6) * LINE_PX); });
   return wrap;
 }

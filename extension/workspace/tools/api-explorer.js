@@ -1,7 +1,8 @@
 // API Explorer: browse REST resources by following links, and test endpoints (read-only GETs).
 
 import { h, replace, button, spinner, errorBox, jsonTree, dataTable, copyText, tabs } from '../../lib/dom.js';
-import { toolHeader } from './common.js';
+import { isSafeLinkPath } from '../../lib/request-guard.js';
+import { toolHeader, latestOnlyView } from './common.js';
 
 export default {
   create(ctx) {
@@ -9,6 +10,7 @@ export default {
     const trail = [];
     const crumbs = h('div', { class: 'row small' });
     const view = h('div', { class: 'stack' });
+    const viewPanel = latestOnlyView(view);
     const tester = h('div', { class: 'stack' });
 
     const el = h('div', { class: 'stack' },
@@ -20,9 +22,15 @@ export default {
     );
 
     async function open(path, { push = true } = {}) {
+      const draw = viewPanel.start();
       if (push) trail.push(path);
       renderCrumbs();
-      replace(view, spinner(`GET ${path}`));
+      // Read-only browser: links from answers are only followed when they are plain REST reads.
+      if (!isSafeLinkPath(path)) {
+        draw(errorBox(new Error(`Not opened: ${path} is not a standard REST read (for example custom Apex REST or Anonymous Apex). Use the REST Explorer to send it on purpose.`)));
+        return;
+      }
+      draw(spinner(`GET ${path}`));
       try {
         const response = await client.raw('GET', path, { headers: { Accept: 'application/json' } });
         let data;
@@ -34,7 +42,7 @@ export default {
         const resourceRows = data && typeof data === 'object' && !Array.isArray(data)
           ? Object.entries(data).filter(([, value]) => typeof value === 'string' && value.startsWith('/services/')).map(([name, url]) => ({ name, url }))
           : [];
-        replace(view,
+        draw(
           h('div', { class: 'panel stack' },
             h('div', { class: 'status-line' },
               h('span', { class: `http-status ${response.status < 400 ? 'http-ok' : 'http-err'}` }, String(response.status)),
@@ -55,7 +63,7 @@ export default {
             typeof data === 'object' && data !== null ? jsonTree(data, { onLink: (link) => open(link), expandDepth: resourceRows.length ? 0 : 2 }) : h('pre', { class: 'code-view wrap' }, String(data))
           ));
       } catch (error) {
-        replace(view, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
@@ -104,6 +112,12 @@ export default {
         replace(tester, h('div', { class: 'panel stack' }, h('div', { class: 'row' }, button('Run again', runTests), summary), table));
         let passed = 0;
         for (const row of rows) {
+          if (!isSafeLinkPath(row.path)) {
+            row.status = 'SKIP';
+            row.note = 'Not a standard REST read; not called.';
+            table.setRows(rows);
+            continue;
+          }
           try {
             const response = await client.raw('GET', row.path, { headers: { Accept: 'application/json' } });
             row.status = response.status;

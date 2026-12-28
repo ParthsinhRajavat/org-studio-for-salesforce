@@ -10,6 +10,7 @@ export function h(tag, props = {}, ...children) {
     else if (key === 'dataset') Object.assign(el.dataset, value);
     else if (key === 'style' && typeof value === 'object') Object.assign(el.style, value);
     else if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (/^on/i.test(key)) continue; // never write inline event handler attributes from text
     else if (key === 'value') pendingValue = value;
     else if (['checked', 'disabled', 'selected', 'readOnly', 'multiple', 'hidden'].includes(key)) el[key] = Boolean(value);
     else el.setAttribute(key, value === true ? '' : String(value));
@@ -35,6 +36,11 @@ export function clear(el) {
 export function replace(el, ...children) {
   clear(el);
   return append(el, children);
+}
+
+// "1 row", "2 rows".
+export function rowCount(count) {
+  return `${count} ${count === 1 ? 'row' : 'rows'}`;
 }
 
 export function button(label, onClick, { kind = 'secondary', title, icon, disabled } = {}) {
@@ -148,7 +154,8 @@ export function openDialog({ title, body, actions = [{ label: 'Close', value: nu
 
 // Confirmation before any write. Production-like orgs require typing PRODUCTION.
 export async function confirmWrite({ org, title = 'Confirm change', details }) {
-  const production = org?.isProduction;
+  // No org information counts as production: an unknown target is never treated as safe.
+  const production = !org || org.isProduction !== false;
   const input = h('input', { type: 'text', class: 'input', placeholder: 'Type PRODUCTION', autocomplete: 'off', 'aria-label': 'Type PRODUCTION to confirm' });
   const orgLine = org ? `${org.label} (${org.kind})` : 'Unknown org';
   const body = h('div', { class: 'confirm-body' },
@@ -209,13 +216,15 @@ function treeValue(value, onLink) {
     return h('span', { class: 'tok-str' }, JSON.stringify(value));
   }
   if (typeof value === 'number') return h('span', { class: 'tok-num' }, String(value));
+  // A long number kept exactly by parseJson (lib/json-tools.js).
+  if (JSON.isRawJSON?.(value)) return h('span', { class: 'tok-num' }, value.rawJSON);
   if (typeof value === 'boolean') return h('span', { class: 'tok-lit' }, String(value));
   return h('span', {}, String(value));
 }
 
 function treeNode(key, value, depth, options) {
   const label = key === null ? null : h('span', { class: 'tok-key' }, `${JSON.stringify(key)}: `);
-  if (value === null || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object' || JSON.isRawJSON?.(value)) {
     return h('div', { class: 'tree-row' }, label, treeValue(value, options.onLink));
   }
   const isArray = Array.isArray(value);
@@ -246,7 +255,8 @@ function treeNode(key, value, depth, options) {
 }
 
 // Sortable, filterable table. columns: [{ key, label, render?(row), sortValue?(row), width? }]
-export function dataTable({ columns, rows, onRowClick, filterPlaceholder = 'Filter…', emptyText = 'No rows.', pageSize = 500, toolbar = [] }) {
+// onRender(visibleRows) runs after every draw (filter, sort), e.g. to keep "N shown" buttons in step with the filter.
+export function dataTable({ columns, rows, onRowClick, filterPlaceholder = 'Filter…', emptyText = 'No rows.', pageSize = 500, toolbar = [], onRender = null }) {
   const state = { filter: '', sortKey: null, sortDir: 1, limit: pageSize };
   const filterInput = h('input', { type: 'search', class: 'input input-sm', placeholder: filterPlaceholder, 'aria-label': filterPlaceholder });
   const count = h('span', { class: 'muted small' });
@@ -281,7 +291,7 @@ export function dataTable({ columns, rows, onRowClick, filterPlaceholder = 'Filt
 
   function render() {
     const visible = visibleRows();
-    count.textContent = visible.length === rows.length ? `${rows.length} rows` : `${visible.length} of ${rows.length} rows`;
+    count.textContent = visible.length === rows.length ? rowCount(rows.length) : `${visible.length} of ${rowCount(rows.length)}`;
     const head = h('thead', {}, h('tr', {}, columns.map((column) => {
       const arrow = state.sortKey === column.key ? (state.sortDir === 1 ? ' ▲' : ' ▼') : '';
       return h('th', {
@@ -296,7 +306,9 @@ export function dataTable({ columns, rows, onRowClick, filterPlaceholder = 'Filt
     for (const row of visible.slice(0, state.limit)) {
       const tr = h('tr', { class: onRowClick ? 'clickable' : '' }, columns.map((column) => {
         const content = column.render ? column.render(row) : row[column.key];
-        return h('td', {}, content === null || content === undefined ? '' : content);
+        // Date/time columns stay on one line ("05/11/2026, 15:49:57" wrapped and doubled the row height).
+        const nowrap = column.nowrap ?? /Date$/.test(column.key || '');
+        return h('td', nowrap ? { class: 'nowrap' } : {}, content === null || content === undefined ? '' : content);
       }));
       if (onRowClick) {
         tr.addEventListener('click', (event) => {
@@ -316,6 +328,7 @@ export function dataTable({ columns, rows, onRowClick, filterPlaceholder = 'Filt
         render();
       }, { kind: 'ghost' })
       : null);
+    onRender?.(visible);
   }
 
   function sortBy(key) {
@@ -374,4 +387,113 @@ export function codeBlock(html, { className = '' } = {}) {
   const pre = h('pre', { class: `code-view ${className}` });
   pre.innerHTML = html; // html comes from lib/highlight.js, which escapes every token
   return pre;
+}
+
+// Pure: where an item lands when moved from index `from` to the gap before index `gap`
+// (gap = 0 … length). Returns the new index, or `from` when nothing changes.
+export function reorderTarget(from, gap) {
+  return gap > from ? gap - 1 : gap;
+}
+
+// Pure: moves one entry of an array in place (from → to) and returns the array.
+export function moveItem(list, from, to) {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
+  const [entry] = list.splice(from, 1);
+  list.splice(to, 0, entry);
+  return list;
+}
+
+// Drag-and-drop reordering for a row of tabs. Listens on the (long-lived) container, so items can be
+// re-rendered freely; each item needs draggable="true". Keyboard: Ctrl+Shift+← / → on a focused tab.
+// onMove(from, to) changes the order and re-renders.
+export function makeReorderable(container, { item, onMove }) {
+  let from = -1;
+  const items = () => [...container.querySelectorAll(item)];
+  const clearMarks = () => container.querySelectorAll('.drop-before, .drop-after, .dragging')
+    .forEach((el) => el.classList.remove('drop-before', 'drop-after', 'dragging'));
+  const afterMiddle = (el, event) => {
+    const box = el.getBoundingClientRect();
+    return event.clientX > box.left + box.width / 2;
+  };
+  const finish = (to, refocus) => {
+    clearMarks();
+    const start = from;
+    from = -1;
+    if (start < 0 || to === start) return;
+    onMove(start, to);
+    if (refocus) items()[to]?.querySelector('button')?.focus();
+  };
+  container.addEventListener('dragstart', (event) => {
+    const el = event.target.closest?.(item);
+    if (!el || !container.contains(el)) return;
+    from = items().indexOf(el);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', el.textContent.trim());
+    el.classList.add('dragging');
+  });
+  container.addEventListener('dragover', (event) => {
+    if (from < 0) return;
+    const el = event.target.closest?.(item);
+    if (!el || !container.contains(el)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const after = afterMiddle(el, event);
+    container.querySelectorAll('.drop-before, .drop-after').forEach((other) => { if (other !== el) other.classList.remove('drop-before', 'drop-after'); });
+    el.classList.toggle('drop-after', after);
+    el.classList.toggle('drop-before', !after);
+  });
+  container.addEventListener('drop', (event) => {
+    if (from < 0) return;
+    event.preventDefault();
+    const el = event.target.closest?.(item);
+    if (!el || !container.contains(el)) return finish(from);
+    const gap = items().indexOf(el) + (afterMiddle(el, event) ? 1 : 0);
+    finish(reorderTarget(from, gap));
+  });
+  container.addEventListener('dragend', () => { clearMarks(); from = -1; });
+  container.addEventListener('keydown', (event) => {
+    if (!event.ctrlKey || !event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    const el = event.target.closest?.(item);
+    if (!el || !container.contains(el)) return;
+    event.preventDefault();
+    const list = items();
+    from = list.indexOf(el);
+    const to = from + (event.key === 'ArrowRight' ? 1 : -1);
+    if (to < 0 || to >= list.length) { from = -1; return; }
+    finish(to, true);
+  });
+}
+
+// Small pop-up menu at a screen point (same look as the work tab menu). items: [{ label, hint, onPick }]
+// or null for a separator line. Closes on pick, outside click, Escape or scroll.
+export function popupMenu({ x, y, title, items }) {
+  document.querySelector('.tab-menu')?.remove();
+  const close = () => {
+    menu.remove();
+    document.removeEventListener('mousedown', away, true);
+    document.removeEventListener('keydown', away, true);
+    window.removeEventListener('blur', close);
+  };
+  const menu = h('div', { class: 'tab-menu popup-menu', role: 'menu' },
+    title ? h('div', { class: 'tab-menu-title' }, title) : null,
+    items.map((entry) => entry
+      ? h('button', {
+        type: 'button', role: 'menuitem', class: 'tab-menu-item',
+        onClick: () => { close(); entry.onPick(); }
+      }, h('span', {}, entry.label), entry.hint ? h('span', { class: 'tab-menu-key' }, entry.hint) : null)
+      : h('div', { class: 'tab-menu-sep' })));
+  const away = (event) => {
+    if (event.type === 'keydown' && event.key !== 'Escape') return;
+    if (event.type !== 'keydown' && menu.contains(event.target)) return;
+    close();
+  };
+  document.body.append(menu);
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - box.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - box.height - 8))}px`;
+  document.addEventListener('mousedown', away, true);
+  document.addEventListener('keydown', away, true);
+  window.addEventListener('blur', close);
+  menu.querySelector('.tab-menu-item')?.focus();
+  return menu;
 }

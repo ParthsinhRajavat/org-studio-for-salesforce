@@ -2,7 +2,7 @@
 // picklist value or keyword) and builds ranked suggestions. Describe calls are injected,
 // so this module is pure and unit tested.
 
-import { tokenizeSoql, DATE_LITERAL } from './soql.js';
+import { tokenizeSoql, DATE_LITERAL, escapeSoqlString } from './soql.js';
 
 const CLAUSE_WORDS = [
   ['GROUP', 'BY'], ['ORDER', 'BY'], ['USING', 'SCOPE'],
@@ -232,7 +232,7 @@ export async function soqlSuggestions(text, caret, { describe, describeGlobal, m
           if (['picklist', 'multipicklist'].includes(field.type)) {
             items = (field.picklistValues || []).filter((value) => value.active !== false).map((value, index) => ({
               kind: 'value', label: value.value, detail: value.label, type: 'picklist value', order: index,
-              insert: analysis.inString ? `${value.value}'` : `'${value.value}'`
+              insert: analysis.inString ? `${escapeSoqlString(value.value)}'` : `'${escapeSoqlString(value.value)}'`
             }));
           } else if (field.type === 'boolean') {
             items = ['TRUE', 'FALSE'].map((value) => ({ kind: 'value', label: value, detail: 'boolean', type: 'value', insert: `${value} ` }));

@@ -26,6 +26,23 @@ const LIST_CLAUSES = new Set(['SELECT', 'GROUP BY', 'ORDER BY']);
 const CONDITION_CLAUSES = new Set(['WHERE', 'HAVING']);
 const SPACE_BEFORE_PAREN = new Set(['IN', 'INCLUDES', 'EXCLUDES', 'AND', 'OR', 'NOT', 'WHERE', 'HAVING', 'FROM', 'SELECT', 'BY', 'ROLLUP', 'CUBE']);
 
+// "-", "+" or "." starts a number when a digit follows (".5", "-5", "-.5") and the token before it is not a
+// value (so it is a sign after an operator, "(" or ",", never something like "a-1").
+function startsSignedNumber(source, i, tokens) {
+  const ch = source[i];
+  const rest = source.slice(i + 1, i + 3);
+  const digitFollows = ch === '.' ? /^\d/.test(rest) : (ch === '-' || ch === '+') && /^(\d|\.\d)/.test(rest);
+  if (!digitFollows) return false;
+  let previous = null;
+  for (let k = tokens.length - 1; k >= 0; k--) {
+    if (tokens[k].type !== 'ws') { previous = tokens[k]; break; }
+  }
+  if (!previous) return true;
+  if (previous.type === 'op') return true;
+  if (previous.type === 'punct') return previous.value === '(' || previous.value === ',';
+  return previous.type === 'word' && SOQL_KEYWORDS.has(previous.value.toUpperCase());
+}
+
 // Token types: ws, string, word, number, bind, op, punct, other.
 export function tokenizeSoql(text) {
   const source = String(text ?? '');
@@ -57,8 +74,9 @@ export function tokenizeSoql(text) {
         while (j < source.length && /\d/.test(source[j])) j++;
       }
       push('word', j);
-    } else if (/\d/.test(ch)) {
-      let j = i;
+    } else if (/\d/.test(ch) || startsSignedNumber(source, i, tokens)) {
+      // A number keeps its sign and leading dot ("-5", "+2", ".5", "-.5"): Format must not turn "> -5" into "> - 5".
+      let j = /\d/.test(ch) ? i : i + 1;
       while (j < source.length && /[0-9A-Za-z:.+\-]/.test(source[j])) j++;
       push('number', j);
     } else if (ch === ':' && /[A-Za-z_]/.test(next)) {
@@ -106,7 +124,9 @@ function splitClauses(tokens) {
   let current = { keyword: null, tokens: [] };
   let depth = 0;
   for (let i = 0; i < tokens.length; i++) {
-    const words = depth === 0 ? clauseAt(tokens, i) : null;
+    // A word right after a comma is a list item, not a clause: "SELECT Id, Offset FROM ..." has a field named Offset.
+    const afterComma = tokens[i - 1]?.type === 'punct' && tokens[i - 1].value === ',';
+    const words = depth === 0 && !afterComma ? clauseAt(tokens, i) : null;
     if (words) {
       if (current.keyword || current.tokens.length) clauses.push(current);
       current = { keyword: words.join(' '), tokens: [] };
@@ -133,7 +153,8 @@ function splitAtDepthZero(tokens, isSeparator) {
     depth = Math.max(0, depth + depthChange(token));
     parts[parts.length - 1].push(token);
   }
-  return { parts: parts.filter((part, index) => part.length || index === 0), separators };
+  // Empty parts are kept: dropping them also dropped the comma / AND before them ("Id, Offset FROM").
+  return { parts, separators };
 }
 
 function tokenText(token, options) {
@@ -203,10 +224,13 @@ function formatTokens(tokens, level, options) {
     if (LIST_CLAUSES.has(clause.keyword)) {
       const items = splitAtDepthZero(clause.tokens, (t) => t.type === 'punct' && t.value === ',').parts
         .map((part) => renderInline(part, level + 1, options, true));
-      const inline = items.join(', ');
+      // A comma at the end of the list (before the next clause) stays after the last item.
+      const trailingComma = items.length > 1 && items[items.length - 1] === '';
+      if (trailingComma) items.pop();
+      const inline = items.join(', ') + (trailingComma ? ',' : '');
       if (items.length > 1 && (items.length > 4 || inline.length > 70 || inline.includes('\n'))) {
         lines.push(pad + keyword);
-        items.forEach((item, index) => lines.push(innerPad + item + (index < items.length - 1 ? ',' : '')));
+        items.forEach((item, index) => lines.push(innerPad + item + (index < items.length - 1 || trailingComma ? ',' : '')));
       } else {
         lines.push(`${pad}${keyword} ${inline}`.trimEnd());
       }
@@ -217,7 +241,7 @@ function formatTokens(tokens, level, options) {
         lines.push(pad + keyword);
         conditions.forEach((condition, index) => {
           const joiner = index === 0 ? '' : `${tokenText(separators[index - 1], options)} `;
-          lines.push(innerPad + joiner + condition);
+          lines.push((innerPad + joiner + condition).trimEnd());
         });
       } else {
         lines.push(`${pad}${keyword} ${conditions[0] || ''}`.trimEnd());

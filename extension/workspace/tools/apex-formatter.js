@@ -3,7 +3,7 @@
 import { h, button, copyText, toast } from '../../lib/dom.js';
 import { createCodeEditor } from '../../lib/editor.js';
 import { formatApex } from '../../lib/apex-format.js';
-import { toolHeader, select } from './common.js';
+import { toolHeader, select, codePanes } from './common.js';
 
 export default {
   create() {
@@ -11,13 +11,14 @@ export default {
     const input = createCodeEditor({
       language: 'apex',
       placeholder: 'public class Example{\npublic static void run(){\nif(true){System.debug(\'hello\');}\n}\n}',
-      minHeight: 320,
+      fill: true,
       onRun: () => format(),
       ariaLabel: 'Apex input'
     });
-    const output = createCodeEditor({ language: 'apex', readOnly: true, minHeight: 320, ariaLabel: 'Formatted Apex' });
+    const output = createCodeEditor({ language: 'apex', readOnly: true, fill: true, ariaLabel: 'Formatted Apex' });
+    const panes = codePanes({ input, output });
 
-    const el = h('div', { class: 'stack' },
+    const el = h('div', { class: 'stack formatter' },
       toolHeader('Apex Formatter', 'Runs locally'),
       h('div', { class: 'toolbar' },
         button('Format', () => format(), { kind: 'primary', title: 'Ctrl+Enter' }),
@@ -26,7 +27,7 @@ export default {
         button('Copy output', () => copyText(output.value), { kind: 'ghost' })
       ),
       h('div', { class: 'muted small' }, 'Fixes indentation, braces and spacing. Your own line breaks inside long statements and SOQL are kept. The code itself is never changed.'),
-      h('div', { class: 'grid-2' }, h('div', { class: 'stack' }, h('strong', {}, 'Input'), input.el), h('div', { class: 'stack' }, h('strong', {}, 'Output'), output.el))
+      panes.el
     );
 
     function format() {
@@ -35,6 +36,7 @@ export default {
         return;
       }
       output.value = formatApex(input.value, { indent });
+      panes.update();
     }
 
     return { el };

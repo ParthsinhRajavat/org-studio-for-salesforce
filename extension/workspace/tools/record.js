@@ -4,7 +4,7 @@ import { h, replace, button, spinner, errorBox, emptyState, dataTable, jsonTree,
 import { isValidId } from '../../lib/salesforce-hosts.js';
 import { escapeSoqlLike, isSafeApiName } from '../../lib/soql.js';
 import { stripAttributes } from '../../lib/records.js';
-import { toolHeader, check, valueNode, objectPicker, recordUrl } from './common.js';
+import { toolHeader, check, valueNode, objectPicker, recordUrl, latestOnlyView } from './common.js';
 
 export default {
   async create(ctx) {
@@ -12,6 +12,8 @@ export default {
     const idInput = h('input', { type: 'text', class: 'input input-mono', placeholder: '15 or 18 character record Id', 'aria-label': 'Record Id', size: 24 });
     const searchInput = h('input', { type: 'text', class: 'input', placeholder: 'Name contains…', 'aria-label': 'Search text' });
     const output = h('div', { class: 'stack' }, emptyState('Enter a record Id, or search an object by name.'));
+    // Only the newest view/search may draw (two quick clicks must not show the older answer).
+    const outputView = latestOnlyView(output);
     let lookupObject = '';
     const picker = await objectPicker(client, {
       placeholder: 'Object, e.g. Account',
@@ -41,13 +43,16 @@ export default {
       output
     );
 
+    let shownId = '';
     async function view(id) {
+      shownId = isValidId(id) ? id : '';
+      const draw = outputView.start();
       if (!isValidId(id)) {
-        replace(output, errorBox(new Error('Not a valid 15 or 18 character Salesforce Id.')));
+        draw(errorBox(new Error('Not a valid 15 or 18 character Salesforce Id.')));
         return;
       }
       idInput.value = id;
-      replace(output, spinner('Loading record…'));
+      draw(spinner('Loading record…'));
       try {
         const sobject = await client.objectForId(id);
         if (!sobject) {
@@ -57,9 +62,10 @@ export default {
           client.get(`${client.base}/sobjects/${sobject.name}/${id}`),
           client.describe(sobject.name)
         ]);
+        if (!draw.isCurrent()) return;
         renderRecord(record, describe);
       } catch (error) {
-        replace(output, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
@@ -103,7 +109,7 @@ export default {
             h('strong', {}, nameField ? String(record[nameField] ?? '') : ''),
             h('span', { class: 'mono muted' }, record.Id),
             h('span', { class: 'spacer' }),
-            h('a', { class: 'btn btn-secondary', href: recordUrl(org, record.Id), target: '_blank', rel: 'noopener noreferrer' }, 'Open in Salesforce ↗'),
+            h('a', { class: 'btn btn-secondary', href: recordUrl(org, record.Id, describe.name), title: 'Open this record in Lightning Experience', target: '_blank', rel: 'noopener noreferrer' }, 'Open in Salesforce ↗'),
             button('Copy JSON', () => copyText(JSON.stringify(stripAttributes(record), null, 2)), { kind: 'ghost' }),
             button('Query in SOQL', () => ctx.openTool('soql', { query: `SELECT FIELDS(ALL) FROM ${describe.name} WHERE Id = '${record.Id}' LIMIT 1` }), { kind: 'ghost' }),
             button('Refresh', () => view(record.Id), { kind: 'ghost' })
@@ -117,17 +123,20 @@ export default {
     }
 
     async function search() {
+      const draw = outputView.start();
       const objectName = lookupObject || picker.input.value.trim();
       const text = searchInput.value.trim();
-      if (isValidId(text)) {
+      // A 15-character word (e.g. "Internationally") also passes the Id format check, so treat the text
+      // as an Id only when it is a checked 18-character Id or its key prefix belongs to a known object.
+      if (isValidId(text) && /\d/.test(text) && (text.length === 18 || await client.objectForId(text).catch(() => null))) {
         view(text);
         return;
       }
       if (!isSafeApiName(objectName)) {
-        replace(output, errorBox(new Error('Enter a valid object API name.')));
+        draw(errorBox(new Error('Enter a valid object API name.')));
         return;
       }
-      replace(output, spinner('Searching…'));
+      draw(spinner('Searching…'));
       try {
         const describe = await client.describe(objectName);
         const nameField = describe.fields.find((field) => field.nameField);
@@ -136,10 +145,10 @@ export default {
         const soql = `SELECT Id, ${nameField.name}, CreatedDate, LastModifiedDate FROM ${describe.name}${where} ORDER BY ${nameField.sortable ? nameField.name : 'Id'} LIMIT 200`;
         const result = await client.query(soql);
         if (!result.records.length) {
-          replace(output, emptyState('No records found.'));
+          draw(emptyState('No records found.'));
           return;
         }
-        replace(output, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'muted small mono' }, soql),
           dataTable({
             columns: [
@@ -152,12 +161,16 @@ export default {
             onRowClick: (row) => view(row.Id)
           })));
       } catch (error) {
-        replace(output, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
+    // Reopened tab: shows the record that was open last time (read again from Salesforce).
+    if (typeof ctx.savedState?.recordId === 'string' && isValidId(ctx.savedState.recordId)) view(ctx.savedState.recordId);
+
     return {
       el,
+      getState: () => (shownId ? { recordId: shownId } : null),
       show(params) {
         if (params?.recordId) view(params.recordId);
       }

@@ -46,9 +46,10 @@ export function logViewer(text, { filter = 'debug', fileName = 'apex-debug.log',
           h('span', { class: 'log-level' }, message.level),
           h('span', { class: 'log-message' }, message.message),
           onFindInCode ? h('button', {
-            type: 'button', class: 'log-find', title: 'Find the code that printed this message',
+            // Compact icon (shown on row hover); the accessible name keeps it clear for screen readers and tests.
+            type: 'button', class: 'log-find', title: 'Find in code: the code that printed this message', 'aria-label': 'Find in code',
             onClick: () => onFindInCode(entry.text)
-          }, 'Find in code') : null);
+          }, '⌕') : null);
       }
       const isError = /EXCEPTION|FATAL|FAIL|ERROR/.test(entry.event);
       return h('div', { class: `log-row${isError ? ' log-error' : ''}` },

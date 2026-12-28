@@ -1,7 +1,7 @@
 // Flow Explorer: flow definitions, versions and version metadata (read-only).
 
 import { h, replace, spinner, errorBox, emptyState, dataTable, keyValueTable, formatDateTime, badge, jsonTree, tabs } from '../../lib/dom.js';
-import { toolHeader, check, select, setupLink } from './common.js';
+import { toolHeader, check, select, setupLink, latestOnlyView } from './common.js';
 
 const ELEMENT_KEYS = [
   'screens', 'decisions', 'assignments', 'loops', 'recordLookups', 'recordCreates', 'recordUpdates',
@@ -14,6 +14,7 @@ export default {
     const { client, org } = ctx;
     const tableHost = h('div', { class: 'stack' }, spinner('Loading flows…'));
     const detail = h('div', { class: 'stack' }, emptyState('Select a flow to see its versions.'));
+    const detailView = latestOnlyView(detail);
     const typeHost = h('span');
     let flows = [];
     let typeFilter = '';
@@ -58,12 +59,14 @@ export default {
       ]);
     }
 
-    async function openVersion(version, host) {
-      replace(host, spinner(`Loading version ${version.VersionNumber}…`));
+    // versionView: latestOnlyView of the version panel, so a slow version never replaces the one clicked last.
+    async function openVersion(version, versionView) {
+      const draw = versionView.start();
+      draw(spinner(`Loading version ${version.VersionNumber}…`));
       try {
         const result = await client.tooling(`SELECT Id, Metadata FROM Flow WHERE Id = '${version.Id}'`);
         const metadata = result.records[0]?.Metadata || {};
-        replace(host, h('div', { class: 'stack' },
+        draw(h('div', { class: 'stack' },
           h('div', { class: 'row' },
             h('strong', {}, `Version ${version.VersionNumber}`), badge(version.Status, version.Status === 'Active' ? 'success' : 'neutral'),
             h('span', { class: 'spacer' }),
@@ -72,16 +75,18 @@ export default {
           jsonTree(metadata, { expandDepth: 1 })
         ));
       } catch (error) {
-        replace(host, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
     async function openFlow(flow) {
-      replace(detail, spinner(`Loading ${flow.Label}…`));
+      const draw = detailView.start();
+      draw(spinner(`Loading ${flow.Label}…`));
       try {
         const result = await client.tooling(`SELECT Id, VersionNumber, Status, ProcessType, MasterLabel, Description, LastModifiedDate FROM Flow WHERE DefinitionId = '${flow.DefinitionId}' ORDER BY VersionNumber DESC`);
         const versionHost = h('div', { class: 'stack' }, emptyState('Select a version.'));
-        replace(detail, h('div', { class: 'panel stack' },
+        const versionView = latestOnlyView(versionHost);
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'row' }, h('h2', {}, flow.Label), flow.IsActive ? badge('Active', 'success') : badge('Inactive', 'neutral')),
           keyValueTable([
             ['API name', flow.ApiName],
@@ -104,15 +109,15 @@ export default {
                   { key: 'LastModifiedDate', label: 'Last modified', render: (row) => formatDateTime(row.LastModifiedDate) }
                 ],
                 rows: result.records,
-                onRowClick: (row) => openVersion(row, versionHost)
+                onRowClick: (row) => openVersion(row, versionView)
               }), versionHost)
             }
           ])
         ));
         const preferred = result.records.find((version) => version.Id === (flow.ActiveVersionId || flow.LatestVersionId)) || result.records[0];
-        if (preferred) openVersion(preferred, versionHost);
+        if (preferred) openVersion(preferred, versionView);
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

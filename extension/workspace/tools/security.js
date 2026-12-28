@@ -2,13 +2,14 @@
 
 import { h, replace, spinner, errorBox, emptyState, dataTable, keyValueTable, formatDateTime, badge, tabs } from '../../lib/dom.js';
 import { isSafeApiName } from '../../lib/soql.js';
-import { toolHeader, flag, select, objectPicker } from './common.js';
+import { toolHeader, flag, select, objectPicker, latestOnlyView } from './common.js';
 
 export default {
   async create(ctx) {
     const { client } = ctx;
     const tableHost = h('div', { class: 'stack' }, spinner('Loading profiles and permission sets…'));
     const detail = h('div', { class: 'stack' }, emptyState('Select a profile or permission set.'));
+    const detailView = latestOnlyView(detail);
     let items = [];
     let kindFilter = 'all';
     let systemPermissionFields = null;
@@ -46,14 +47,15 @@ export default {
         const describe = await client.describe('PermissionSet');
         systemPermissionFields = describe.fields.filter((field) => field.name.startsWith('Permissions') && field.type === 'boolean').map((field) => ({ name: field.name, label: field.label }));
       }
-      const fields = systemPermissionFields.map((field) => field.name).join(', ');
-      const result = await client.query(`SELECT ${fields} FROM PermissionSet WHERE Id = '${id}'`);
-      const record = result.records[0] || {};
+      // Read the whole record instead of SELECT-ing every Permissions* field: recent API versions have
+      // several hundred of them, which can push a SOQL GET over the URL length limit.
+      const record = await client.get(`${client.base}/sobjects/PermissionSet/${encodeURIComponent(id)}`) || {};
       return systemPermissionFields.map((field) => ({ ...field, enabled: Boolean(record[field.name]) }));
     }
 
     async function openItem(item) {
-      replace(detail, spinner(`Loading ${item.display}…`));
+      const draw = detailView.start();
+      draw(spinner(`Loading ${item.display}…`));
       try {
         const [permissions, objectPerms, assignments] = await Promise.all([
           systemPermissions(item.Id),
@@ -63,7 +65,7 @@ export default {
         const enabled = permissions.filter((permission) => permission.enabled);
         const fieldHost = h('div', { class: 'stack' }, emptyState('Pick an object to see field permissions.'));
         const fieldPicker = await objectPicker(client, { onPick: (name) => fieldPermissions(item.Id, name, fieldHost) });
-        replace(detail, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'row' }, h('h2', {}, item.display), badge(item.kind, 'info')),
           keyValueTable([
             ['API name', item.Name],
@@ -103,7 +105,7 @@ export default {
             { id: 'fields', label: 'Field permissions', render: () => h('div', { class: 'stack' }, fieldPicker, fieldHost) },
             {
               id: 'assignments',
-              label: `Assigned users (${assignments.totalSize})`,
+              label: `Assigned users (${assignments.totalSize > assignments.records.length ? `first ${assignments.records.length} of ${assignments.totalSize}` : assignments.totalSize})`,
               render: () => dataTable({
                 columns: [
                   { key: 'name', label: 'User', sortValue: (row) => row.Assignee?.Name, render: (row) => row.Assignee?.Name || '' },
@@ -117,7 +119,7 @@ export default {
           ])
         ));
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

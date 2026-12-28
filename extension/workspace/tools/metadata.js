@@ -6,7 +6,10 @@ import {
   describeMetadataBody, listMetadataBody, readMetadataBody, folderTypeFor,
   parseDescribeMetadata, parseListMetadata, readMetadataRecords, prettyXml
 } from '../../lib/metadata-soap.js';
-import { toolHeader } from './common.js';
+import { toolHeader, latestOnlyView } from './common.js';
+
+// Foldered types whose built-in "Unfiled Public" folder listMetadata does not return.
+const UNFILED_FOLDER_TYPES = new Set(['Report', 'EmailTemplate', 'Document']);
 
 export default {
   async create(ctx) {
@@ -14,7 +17,9 @@ export default {
     const typeFilter = h('input', { type: 'search', class: 'input input-sm', placeholder: 'Filter types…', 'aria-label': 'Filter metadata types' });
     const typeList = h('div', { class: 'list', 'aria-label': 'Metadata types' }, spinner('describeMetadata…'));
     const componentHost = h('div', { class: 'stack' }, emptyState('Select a metadata type.'));
+    const componentView = latestOnlyView(componentHost);
     const detail = h('div', { class: 'stack' }, emptyState('Select a component to read its definition.'));
+    const detailView = latestOnlyView(detail);
     let types = [];
     let selectedType = null;
 
@@ -51,6 +56,11 @@ export default {
         return parseListMetadata(await client.metadata(listMetadataBody(client.apiVersion, type)));
       }
       const folders = parseListMetadata(await client.metadata(listMetadataBody(client.apiVersion, folderTypeFor(type))));
+      // listMetadata never returns the built-in "Unfiled Public" folder, but reports, email templates and
+      // documents can live there.
+      if (UNFILED_FOLDER_TYPES.has(type) && !folders.some((folder) => folder.fullName === 'unfiled$public')) {
+        folders.push({ fullName: 'unfiled$public' });
+      }
       const components = [];
       for (const folder of folders) {
         components.push(...parseListMetadata(await client.metadata(listMetadataBody(client.apiVersion, type, folder.fullName))));
@@ -59,17 +69,18 @@ export default {
     }
 
     async function openType(type, inFolder) {
+      const draw = componentView.start();
       selectedType = type;
       renderTypes();
-      replace(componentHost, spinner(`listMetadata ${type}…`));
-      replace(detail, emptyState('Select a component to read its definition.'));
+      draw(spinner(`listMetadata ${type}…`));
+      detailView.start()(emptyState('Select a component to read its definition.'));
       try {
         const components = await listComponents(type, inFolder);
         if (!components.length) {
-          replace(componentHost, emptyState(`No ${type} components.`));
+          draw(emptyState(`No ${type} components.`));
           return;
         }
-        replace(componentHost, dataTable({
+        draw(dataTable({
           columns: [
             { key: 'fullName', label: `${type} (${components.length})`, render: (row) => h('span', { class: 'mono' }, row.fullName) },
             { key: 'lastModifiedDate', label: 'Modified', render: (row) => h('span', { class: 'small' }, formatDateTime(row.lastModifiedDate)) }
@@ -79,18 +90,19 @@ export default {
           filterPlaceholder: 'Filter components…'
         }));
       } catch (error) {
-        replace(componentHost, errorBox(error));
+        draw(errorBox(error));
       }
     }
 
     async function readComponent(type, component) {
-      replace(detail, spinner(`readMetadata ${component.fullName}…`));
+      const draw = detailView.start();
+      draw(spinner(`readMetadata ${component.fullName}…`));
       try {
         const doc = await client.metadata(readMetadataBody(type, component.fullName));
         const record = readMetadataRecords(doc)[0];
         const hasContent = record && record.children.length > 0;
         const xml = hasContent ? prettyXml(record) : '';
-        replace(detail, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'row' }, h('h2', { class: 'mono' }, component.fullName), h('span', { class: 'spacer' }),
             button('Copy XML', () => copyText(xml), { kind: 'ghost', disabled: !hasContent })),
           keyValueTable([
@@ -107,7 +119,7 @@ export default {
             : h('div', { class: 'info-box' }, 'readMetadata returned no definition for this component. Some types (for example Apex code, static resources, reports in private folders) are not readable with readMetadata; use the Apex explorers or retrieve with Salesforce CLI.')
         ));
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

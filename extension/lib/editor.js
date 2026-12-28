@@ -3,8 +3,17 @@
 import { h } from './dom.js';
 import { highlight } from './highlight.js';
 
+// Coloring redraws the whole text, which gets slow on big input (a 250 KB JSON paste took 0.6 s per key).
+// Up to SYNC_LIMIT characters it runs on every key. Above that the plain text shows while typing and the
+// colors come back after a short pause. Above PLAIN_LIMIT the text stays plain: drawing the colors alone
+// would freeze the page for seconds.
+const SYNC_LIMIT = 20000;
+const PLAIN_LIMIT = 300000;
+const PAUSE_MS = 300;
+
 // complete(text, caret) -> Promise<{ items: [{ label, detail, type, insert, reopen }], from, to, context }> turns on the suggestion popup.
-export function createCodeEditor({ value = '', language = 'text', placeholder = '', onRun, onChange, readOnly = false, minHeight = 160, ariaLabel = 'Code editor', complete } = {}) {
+// fill: true = no fixed height; the page layout sizes the editor (formatters fill the window).
+export function createCodeEditor({ value = '', language = 'text', placeholder = '', onRun, onChange, readOnly = false, minHeight = 160, fill = false, ariaLabel = 'Code editor', complete } = {}) {
   const pre = h('pre', { class: 'editor-highlight', 'aria-hidden': 'true' });
   const textarea = h('textarea', {
     class: 'editor-input',
@@ -15,14 +24,35 @@ export function createCodeEditor({ value = '', language = 'text', placeholder = 
     readOnly,
     'aria-label': ariaLabel
   });
-  const wrapper = h('div', { class: `code-editor${readOnly ? ' read-only' : ''}`, style: { minHeight: `${minHeight}px`, height: `${minHeight}px` } }, pre, textarea);
+  const wrapper = h('div', {
+    class: `code-editor${readOnly ? ' read-only' : ''}${fill ? ' fill' : ''}`,
+    style: fill ? undefined : { minHeight: `${minHeight}px`, height: `${minHeight}px` }
+  }, pre, textarea);
   let lang = language;
 
-  const render = () => {
+  let paintTimer = null;
+  const paint = () => {
+    paintTimer = null;
     // highlight() escapes every token; trailing newline keeps the last line visible.
     pre.innerHTML = `${highlight(lang, textarea.value)}\n`;
     pre.scrollTop = textarea.scrollTop;
     pre.scrollLeft = textarea.scrollLeft;
+    wrapper.classList.remove('plain');
+  };
+  const showPlain = () => {
+    wrapper.classList.add('plain');
+    pre.textContent = '';
+  };
+  // now: a value set by code (load, format, reopened tab) is colored at once when it is not too big.
+  const render = ({ now = false } = {}) => {
+    clearTimeout(paintTimer);
+    paintTimer = null;
+    const size = textarea.value.length;
+    if (size > PLAIN_LIMIT) return showPlain();
+    if (size <= SYNC_LIMIT || now) return paint();
+    showPlain();
+    paintTimer = setTimeout(paint, PAUSE_MS);
+    return null;
   };
 
   const suggest = complete && !readOnly ? createSuggest(textarea, wrapper, complete, () => {
@@ -56,7 +86,7 @@ export function createCodeEditor({ value = '', language = 'text', placeholder = 
   });
 
   textarea.value = value;
-  render();
+  render({ now: true });
 
   return {
     el: wrapper,
@@ -66,11 +96,16 @@ export function createCodeEditor({ value = '', language = 'text', placeholder = 
     },
     set value(next) {
       textarea.value = next ?? '';
-      render();
+      render({ now: true });
     },
     setLanguage(next) {
       lang = next;
-      render();
+      render({ now: true });
+    },
+    // Call when the editor is thrown away (closed tab): removes its suggestion popup from the page.
+    destroy() {
+      clearTimeout(paintTimer);
+      suggest?.destroy();
     },
     focus() {
       textarea.focus();
@@ -189,6 +224,11 @@ function createSuggest(textarea, wrapper, complete, changed) {
 
   return {
     close,
+    // The suggestion list lives on document.body, so it must be removed when its editor goes away.
+    destroy() {
+      clearTimeout(timer);
+      list.remove();
+    },
     onInput(event) {
       clearTimeout(timer);
       const typed = event.data || '';

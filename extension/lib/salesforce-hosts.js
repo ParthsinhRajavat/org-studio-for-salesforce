@@ -111,6 +111,9 @@ export function extractRecordId(url) {
   return candidates.find((candidate) => isValidId(candidate) && !/^0{3}/.test(candidate)) || null;
 }
 
+// Orgs where a write needs the extra "type PRODUCTION" step (user decision 2026-12-24): only real
+// Production. "Unknown" (org type could not be read) counts too, so an unidentified org is never treated
+// as safe. Developer Edition, Trailhead, Trial, Sandbox and Scratch get the normal confirmation only.
 export function isProductionKind(kind) {
-  return !['Sandbox', 'Scratch'].includes(kind);
+  return kind === 'Production' || kind === 'Unknown' || !kind;
 }

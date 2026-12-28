@@ -2,7 +2,7 @@
 
 import { h, replace, button, badge, spinner, errorBox } from '../lib/dom.js';
 import { sendToBackground } from '../lib/sf-client.js';
-import { getSettings } from '../lib/storage.js';
+import { getSettings, getOrgAliases, orgIdKey } from '../lib/storage.js';
 import { applyTheme, themeSwitch } from '../lib/theme.js';
 
 const main = document.getElementById('popup-main');
@@ -20,8 +20,9 @@ function kindBadge(kind) {
 
 async function activeTabUrl() {
   // ?url= lets automated tests point the popup at a page; normal use reads the active tab.
+  // Only an https address is accepted; it is only used to detect the org (no request goes to it).
   const override = new URLSearchParams(location.search).get('url');
-  if (override) return override;
+  if (override && /^https:\/\/[^\s]+$/i.test(override)) return override;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab?.url || '';
 }
@@ -30,6 +31,8 @@ async function render() {
   replace(main, spinner('Detecting Salesforce org…'));
   try {
     const settings = await getSettings();
+    const aliases = await getOrgAliases().catch(() => ({}));
+    const aliasOf = (org) => aliases[orgIdKey(org.orgId)] || '';
     applyTheme(settings.theme);
     const url = await activeTabUrl();
     const [detection, orgs] = await Promise.all([
@@ -40,8 +43,8 @@ async function render() {
     if (detection.org) {
       const org = detection.org;
       content.push(h('section', { class: 'popup-org', 'aria-label': 'Current org' },
-        h('div', { class: 'row' }, h('span', { class: 'org-name' }, org.myDomain), kindBadge(org.kind)),
-        h('div', { class: 'muted small' }, org.apiHost),
+        h('div', { class: 'row' }, h('span', { class: 'org-name' }, aliasOf(org) || org.myDomain), kindBadge(org.kind)),
+        h('div', { class: 'muted small' }, aliasOf(org) ? `${org.myDomain} · ${org.apiHost}` : org.apiHost),
         h('div', { class: 'muted small' }, `Org Id ${org.orgId}`)
       ));
       const actions = h('div', { class: 'popup-actions' },
@@ -62,7 +65,7 @@ async function render() {
     if (others.length) {
       content.push(h('h2', {}, detection.org ? 'Other logged-in orgs' : 'Logged-in orgs'));
       content.push(h('div', { class: 'popup-orgs' }, others.map((org) => button(
-        h('span', {}, org.myDomain),
+        h('span', { title: org.apiHost }, aliasOf(org) ? `${aliasOf(org)} (${org.myDomain})` : org.myDomain),
         () => openWorkspace({ host: org.apiHost }),
         { kind: 'ghost' }
       ))));

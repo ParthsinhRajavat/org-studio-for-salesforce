@@ -3,7 +3,7 @@
 import { h, button, copyText, toast } from '../../lib/dom.js';
 import { createCodeEditor } from '../../lib/editor.js';
 import { formatSoql, minifySoql } from '../../lib/soql.js';
-import { toolHeader, check, select } from './common.js';
+import { toolHeader, check, select, codePanes } from './common.js';
 
 export default {
   create(ctx) {
@@ -12,17 +12,19 @@ export default {
     const input = createCodeEditor({
       language: 'soql',
       placeholder: 'select id, name, (select id from contacts) from account where name like \'a%\' and industry != null order by name limit 10',
-      minHeight: 220,
+      fill: true,
       onRun: () => format(),
       ariaLabel: 'SOQL input'
     });
-    const output = createCodeEditor({ language: 'soql', readOnly: true, minHeight: 220, ariaLabel: 'Formatted SOQL' });
+    const output = createCodeEditor({ language: 'soql', readOnly: true, fill: true, ariaLabel: 'Formatted SOQL' });
+    const panes = codePanes({ input, output, inputLabel: 'Input', outputLabel: 'Output' });
+    const show = (text) => { output.value = text; panes.update(); };
 
-    const el = h('div', { class: 'stack' },
+    const el = h('div', { class: 'stack formatter' },
       toolHeader('SOQL Formatter', 'Runs locally'),
       h('div', { class: 'toolbar' },
-        button('Format', () => format(), { kind: 'primary' }),
-        button('Minify', () => { output.value = minifySoql(input.value, { uppercase }); }),
+        button('Format', () => format(), { kind: 'primary', title: 'Ctrl+Enter' }),
+        button('Minify', () => { show(minifySoql(input.value, { uppercase })); }),
         check('Uppercase keywords', { checked: true, onChange: (checked) => { uppercase = checked; } }),
         select([['  ', '2 spaces'], ['    ', '4 spaces'], ['\t', 'Tabs']], { value: indent, label: 'Indent', onChange: (value) => { indent = value; } }),
         h('span', { class: 'spacer' }),
@@ -32,7 +34,7 @@ export default {
           ctx.openTool('soql', { query: output.value });
         }, { kind: 'ghost', title: 'Needs an open org' })
       ),
-      h('div', { class: 'grid-2' }, h('div', { class: 'stack' }, h('strong', {}, 'Input'), input.el), h('div', { class: 'stack' }, h('strong', {}, 'Output'), output.el))
+      panes.el
     );
 
     function format() {
@@ -40,7 +42,7 @@ export default {
         toast('Paste a query first.', 'warn');
         return;
       }
-      output.value = formatSoql(input.value, { uppercase, indent });
+      show(formatSoql(input.value, { uppercase, indent }));
     }
 
     return { el };

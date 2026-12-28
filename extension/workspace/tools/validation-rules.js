@@ -1,13 +1,14 @@
 // Validation Rules Explorer (Tooling API ValidationRule), with formula details.
 
 import { h, replace, spinner, errorBox, emptyState, dataTable, keyValueTable, formatDateTime, badge, jsonTree } from '../../lib/dom.js';
-import { toolHeader, flag, check, select, setupLink } from './common.js';
+import { toolHeader, flag, check, select, setupLink, latestOnlyView } from './common.js';
 
 export default {
   async create(ctx) {
     const { client, org } = ctx;
     const tableHost = h('div', { class: 'stack' }, spinner('Loading validation rules…'));
     const detail = h('div', { class: 'stack' }, emptyState('Select a rule to see its formula.'));
+    const detailView = latestOnlyView(detail);
     let rules = [];
     let objectFilter = '';
     let activeOnly = false;
@@ -37,11 +38,12 @@ export default {
     }
 
     async function openRule(rule) {
-      replace(detail, spinner('Loading formula…'));
+      const draw = detailView.start();
+      draw(spinner('Loading formula…'));
       try {
         const result = await client.tooling(`SELECT Id, Metadata FROM ValidationRule WHERE Id = '${rule.Id}'`);
         const metadata = result.records[0]?.Metadata || {};
-        replace(detail, h('div', { class: 'panel stack' },
+        draw(h('div', { class: 'panel stack' },
           h('div', { class: 'row' }, h('h2', {}, rule.ValidationName), rule.Active ? badge('Active', 'success') : badge('Inactive', 'neutral')),
           keyValueTable([
             ['Object', rule.object],
@@ -57,7 +59,7 @@ export default {
           h('details', {}, h('summary', {}, 'Full metadata'), jsonTree(metadata, { expandDepth: 1 }))
         ));
       } catch (error) {
-        replace(detail, errorBox(error));
+        draw(errorBox(error));
       }
     }
 

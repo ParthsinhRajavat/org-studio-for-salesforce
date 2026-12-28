@@ -56,7 +56,8 @@ export default {
         check('Auto refresh (30 s)', {
           onChange: (checked) => {
             clearInterval(timer);
-            timer = checked ? setInterval(load, 30000) : null;
+            // Polls only while the tab is visible (every call counts against the org's daily API requests).
+            timer = checked ? setInterval(() => { if (el.isConnected && el.offsetParent && !document.hidden) load(); }, 30000) : null; // not while the browser tab is hidden
           }
         }),
         button('Refresh', () => load(), { kind: 'primary' })),
@@ -84,6 +85,6 @@ export default {
     }
 
     load();
-    return { el, onShow: () => (rows.length ? null : load()) };
+    return { el, onShow: () => (rows.length ? null : load()), dispose: () => clearInterval(timer) };
   }
 };
