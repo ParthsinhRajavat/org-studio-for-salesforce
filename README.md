@@ -7,7 +7,7 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 ## Features
 
 **Query and data**
-- **SOQL Editor**: query tabs, autocomplete for objects, fields, relationships and picklist values, field list, formatting, Tooling API and deleted records, paging, history and saved queries.
+- **SOQL Editor**: query tabs, autocomplete for objects, fields, relationships and picklist values, field list, formatting, Tooling API and deleted records, paging, history and saved queries. The Fields / History / Saved panel can be hidden with the handle on its edge to give the editor and results the full width. The query part stays in place while only the results scroll; a drag bar sets the editor height and ⤢ expands the results to the full height. Long values show on one line (click a cell to see it whole, or switch on Wrap). Query tabs, work tabs and org tabs can be dragged into any order. Clicking a record Id offers Show all data, Query record, View in Salesforce (Lightning Experience) and Copy Id. Open tabs come back for each org after you close the workspace: work tabs in the same order (with the text typed in Anonymous Apex, REST Explorer and JSON) and SOQL query tabs. Only text is kept, never results; a tool loads its data only when you open its tab. This can be switched off in Settings.
 - **Results**: copy for Excel, CSV or JSON, download CSV or JSON, and filter the loaded rows.
 - **Record Viewer**: open any record by Id or name, with field labels and types.
 
@@ -17,10 +17,12 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 - **Apex Classes and Triggers**: code viewer with syntax highlighting and code coverage.
 - **Lightning Web Components, Aura Components, Visualforce Pages and Components**: browse each type, open a bundle and switch between its files, with line numbers, copy and download.
 - **Flows**: definitions, versions and a metadata summary.
+- **Apex Tests and Coverage**: find the org's test classes, run whole classes or single test methods (after confirmation), see pass or fail with message and stack trace, reopen recent runs. The Coverage tab shows coverage per class and trigger, the org-wide percent, and the code with covered lines in green and not covered lines in red, plus which tests cover it.
+- **Where Is This Used**: pick an Apex class, trigger, custom field, custom object, flow, component, page, custom label or static resource and see what uses it and what it uses, from Salesforce's own dependency list. Standard fields and names built at run time are not in that list; a button searches the code for them.
 
 **Debug**
-- **Debug Logs**: turn debug logging on or off for your user, then list, read, filter and delete logs.
-- **Anonymous Apex**: run Apex with an optional automatic rollback and see the debug output of the run.
+- **Debug Logs**: turn debug logging on or off for your user, then list, read, filter, download and delete logs. Logging started by the Developer Console is recognised.
+- **Anonymous Apex**: run Apex with an optional automatic rollback and see the debug output of the run. Execute runs at once, without a confirmation box. "Open log" turns debug logging on for you (30 minutes) when it is off.
 
 **API and schema**
 - **REST Explorer**: send GET, POST, PATCH, PUT, DELETE and HEAD requests, with history and saved requests.
@@ -68,8 +70,12 @@ To work with another org, log in to it in the same Chrome profile and click **+*
 
 - **Login**: Org Studio uses your existing Salesforce session. The session is read by the extension's background worker only when a request is made. It is never stored, never shown, and only sent to the same org's Salesforce API.
 - **Permissions**: you only see and change what your Salesforce user is allowed to.
-- **Confirmations**: every create, update or delete asks for confirmation first. Production orgs require typing `PRODUCTION`. Code Search, describe calls and the other read tools never change data.
-- **Local data**: settings, query history and saved queries are stored only in your browser. History can be turned off.
+- **Confirmations**: every create, update or delete, and an Anonymous Apex run sent from the REST Explorer, asks for confirmation first. The Anonymous Apex tool itself runs at once when you press Execute (you wrote the code), with rollback on by default. Production orgs require typing `PRODUCTION`. The background worker refuses any change that was not confirmed. Links inside API answers only run plain REST reads; anything else is filled in for you to send on purpose. Running Apex tests and aborting a test run also ask first. Code Search, Where Is This Used, describe calls and the other read tools never change data.
+- **Read-only Metadata API**: only describe, list and read operations are allowed.
+- **No redirects**: requests that carry your session never follow a redirect.
+- **Strict page policy**: extension pages run only their own scripts (no inline or remote code, no plugins, no framing, no form posts).
+- **Local data**: settings, query history, saved queries and the text of your open tabs are stored only in your browser (never query results). Authorization and Cookie header lines are never kept in history. History can be turned off.
+- **Exports**: CSV and Excel copies guard against spreadsheet formulas.
 - **No outside services**: no server, no analytics and no third-party code. The extension has no runtime dependencies.
 
 ### Browser permissions
@@ -113,6 +119,8 @@ scripts/          icon generator
 - Static resource contents are not included in Code Search.
 - Code inside installed (managed) packages is usually locked by Salesforce and cannot be read.
 - Open tabs are not restored after the workspace tab is closed. History and saved queries are kept.
+- Where Is This Used relies on Salesforce's dependency list, which returns at most 2,000 rows per lookup and does not cover standard fields and objects, dynamic references or every metadata type.
+- Apex Tests lists only the org's own test classes (installed package tests cannot be read).
 
 ## License
 
