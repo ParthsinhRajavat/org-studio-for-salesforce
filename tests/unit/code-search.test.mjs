@@ -56,3 +56,16 @@ test('a label plus a big runtime value falls back to the leading label', () => {
   assert.equal(result.hits[0].line, 2);
   assert.equal(result.hits[0].prefix, 'Account to update');
 });
+
+test('a pasted message with a printed record stays fast and still finds its label line', () => {
+  const big = Array.from({ length: 400 }, (_, f) => ({
+    key: `f${f}`, type: 'class', name: `C${f}`, path: `C${f}.cls`,
+    text: Array.from({ length: 300 }, (_, l) => `    System.debug('value of item ' + x${l} + ' in loop'); // ${l}`).join('\n')
+  }));
+  big.push({ key: 'acc', type: 'class', name: 'AccountDump', path: 'AccountDump.cls', text: "System.debug('Qzzq record: ' + acc);" });
+  const message = '12:00:00.1 (1)|USER_DEBUG|[1]|DEBUG|Qzzq record: {' + Array.from({ length: 60 }, (_, i) => `Fld${i}__c=Valx${i}`).join(', ') + '}';
+  const started = Date.now();
+  const result = searchCode(big, message);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.equal(groupHits(result.hits)[0]?.name, 'AccountDump', 'label part of the message found');
+});

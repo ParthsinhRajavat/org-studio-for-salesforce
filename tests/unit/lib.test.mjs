@@ -7,7 +7,7 @@ import {
 } from '../../extension/lib/salesforce-hosts.js';
 import { tokenizeSoql, formatSoql, minifySoql, escapeSoqlString, escapeSoqlLike, mainObjectOf, isSafeApiName } from '../../extension/lib/soql.js';
 import { highlightSoql, highlightApex, highlightJson, highlightXml, escapeHtml } from '../../extension/lib/highlight.js';
-import { parseJson, formatJson, minifyJson, sortKeysDeep } from '../../extension/lib/json-tools.js';
+import { parseJson, formatJson, minifyJson, sortKeysDeep, tryParseJson, isLossyNumber } from '../../extension/lib/json-tools.js';
 import { flattenRecord, collectColumns, toCsv, toTsv, rowMatches, cellText, stripAttributes } from '../../extension/lib/records.js';
 import { describeMetadataBody, listMetadataBody, readMetadataBody, folderTypeFor } from '../../extension/lib/metadata-soap.js';
 import { sanitizeSettings, sanitizeImport, DEFAULT_SETTINGS } from '../../extension/lib/storage.js';
@@ -57,7 +57,10 @@ test('org id from session value, production kinds', () => {
   assert.equal(orgIdFromSessionValue('00D000000000001!AQ4AQabc'), '00D000000000001');
   assert.equal(orgIdFromSessionValue('garbage'), null);
   assert.ok(isProductionKind('Production'));
-  assert.ok(isProductionKind('Developer Edition'));
+  assert.ok(isProductionKind('Unknown'));
+  assert.ok(!isProductionKind('Developer Edition'));
+  assert.ok(!isProductionKind('Trailhead Playground'));
+  assert.ok(!isProductionKind('Trial'));
   assert.ok(!isProductionKind('Sandbox'));
   assert.ok(!isProductionKind('Scratch'));
 });
@@ -217,4 +220,43 @@ test('records: TSV for Excel and row filter', () => {
   assert.ok(rowMatches(rows[1], 'glob'));
   assert.ok(!rowMatches(rows[1], 'acme'));
   assert.ok(rowMatches(rows[0], ''));
+});
+
+test('sortKeysDeep keeps a "__proto__" key as data', () => {
+  const sorted = sortKeysDeep(JSON.parse('{"b":2,"__proto__":{"a":1}}'));
+  assert.deepEqual(Object.keys(sorted), ['__proto__', 'b']);
+  assert.equal(JSON.stringify(sorted), '{"__proto__":{"a":1},"b":2}');
+});
+
+test('SOQL Format and Minify keep signed and decimal numbers in one piece', () => {
+  const query = 'SELECT Id FROM Opportunity WHERE Amount > -5 AND Probability <= .5 AND Stage__c IN (-1, -2.5, +3) AND Score__c = -.5';
+  assert.equal(minifySoql(query), query);
+  assert.match(formatSoql(query), /Amount > -5\n\s+AND Probability <= \.5\n\s+AND Stage__c IN \(-1, -2\.5, \+3\)\n\s+AND Score__c = -\.5/);
+  assert.equal(minifySoql("SELECT Id FROM A WHERE Name = 'a-1' AND D > 2026-01-01T00:00:00Z"), "SELECT Id FROM A WHERE Name = 'a-1' AND D > 2026-01-01T00:00:00Z");
+  assert.deepEqual(tokenizeSoql('x > -5').filter((token) => token.type !== 'ws').map((token) => token.value), ['x', '>', '-5']);
+});
+
+test('JSON keeps long numbers exact (formatter text, API answers as strings)', () => {
+  assert.equal(isLossyNumber('12345678901234567890'), true);
+  assert.equal(isLossyNumber('123456789012345'), false);
+  assert.equal(isLossyNumber('1e400'), true);
+  assert.equal(minifyJson('{"x": 12345678901234567890, "y": 1.5}').text, '{"x":12345678901234567890,"y":1.5}');
+  assert.match(formatJson('{"b": 0.1000000000000000055511151231257827, "a": 1}', { sortKeys: true }).text, /"a": 1,\n {2}"b": 0\.1000000000000000055511151231257827/);
+  assert.deepEqual(tryParseJson('{"Big__c": 123456789012345678, "n": 5}'), { Big__c: '123456789012345678', n: 5 });
+});
+
+test('JSON nested too deeply: a clear message, no crash', () => {
+  const deep = '['.repeat(8000) + ']'.repeat(8000);
+  const result = formatJson(deep, { sortKeys: true });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /nested too deeply/);
+});
+
+test('SOQL formatter never drops a comma or AND; a word after a comma is a field', () => {
+  const squash = (text) => text.replace(/\s+/g, '').toUpperCase();
+  for (const query of ['SELECT Id, Order.Status, Offset FROM OrderItem', 'SELECT Id, Name, FROM Account', 'SELECT Id FROM A WHERE X = 1 AND', 'SELECT a,,b FROM X']) {
+    assert.equal(squash(formatSoql(query)), squash(query), query);
+    assert.equal(squash(minifySoql(query)), squash(query), query);
+  }
+  assert.equal(formatSoql('SELECT Id, Order.Status, Offset FROM OrderItem'), 'SELECT Id, Order.Status, OFFSET\nFROM OrderItem');
 });

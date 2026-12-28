@@ -6,7 +6,7 @@ const f = (name, type = 'string', extra = {}) => ({ name, label: name, type, ref
 const DESCRIBES = {
   Account: {
     name: 'Account',
-    fields: [f('Id', 'id'), f('Name'), f('Industry', 'picklist', { picklistValues: [{ value: 'Technology', label: 'Technology', active: true }, { value: 'Old', label: 'Old', active: false }] }),
+    fields: [f('Id', 'id'), f('Name'), f('Segment__c', 'picklist', { picklistValues: [{ value: "Children's", label: "Children's", active: true }] }), f('Industry', 'picklist', { picklistValues: [{ value: 'Technology', label: 'Technology', active: true }, { value: 'Old', label: 'Old', active: false }] }),
       f('OwnerId', 'reference', { referenceTo: ['User'], relationshipName: 'Owner' }), f('IsActive__c', 'boolean'), f('CreatedDate', 'datetime')],
     childRelationships: [{ childSObject: 'Contact', relationshipName: 'Contacts' }]
   },
@@ -60,4 +60,10 @@ test('replace range covers the word around the caret and keywords appear', async
 
 test('unknown object gives no crash', async () => {
   assert.deepEqual(await labels('SELECT Na| FROM Nope__c'), ['NULLS FIRST', 'NULLS LAST'].filter(() => false));
+});
+
+test('picklist values with an apostrophe are escaped when inserted', async () => {
+  const [text, caret] = at('SELECT Id FROM Account WHERE Segment__c = |');
+  const item = (await soqlSuggestions(text, caret, deps)).items.find((entry) => entry.label === "Children's");
+  assert.equal(item.insert, "'Children\\'s'");
 });

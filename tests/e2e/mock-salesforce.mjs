@@ -8,6 +8,10 @@ export const ORGS = {
 const V = '62.0';
 const BASE = `/services/data/v${V}`;
 export const requestLog = [];
+// Fault injection for tests: { host?, method?, match: RegExp on the decoded path+query, status, body, delayMs? }.
+// An entry with only delayMs delays the normal answer once.
+// The first matching entry answers instead of the normal mock (after the session check).
+export const faults = [];
 
 const ACCOUNT_IDS = Array.from({ length: 2500 }, (_, i) => `001${String(i + 1).padStart(12, '0')}`);
 function id18(id15) {
@@ -30,7 +34,9 @@ const account = (i) => ({
   CreatedDate: '2026-01-01T10:00:00.000+0000',
   Industry: i % 2 ? 'Technology' : null,
   Owner: { attributes: { type: 'User' }, Name: 'Ada Admin' },
-  Contacts: i === 1 ? { totalSize: 2, done: true, records: [{ attributes: { type: 'Contact' }, Id: '003000000000001AAA', Email: 'a@example.com' }, { attributes: { type: 'Contact' }, Id: '003000000000002AAA', Email: 'b@example.com' }] } : null
+  Contacts: i === 1 ? { totalSize: 2, done: true, records: [{ attributes: { type: 'Contact' }, Id: '003000000000001AAA', Email: 'a@example.com' }, { attributes: { type: 'Contact' }, Id: '003000000000002AAA', Email: 'b@example.com' }] } : null,
+  // A long multi-line text value (like an API log field) to test one-line cells.
+  Description: i === 2 ? `Account ID: ${id18(ACCOUNT_IDS[i])}\nRecent activity in the last 7 days (newest first):\n- December 25, 2026: Customer email received about the open invoice and the payment plan\nSECOND LINE MARKER: evaluate this account and recommend the next step.` : null
 });
 
 const field = (name, type, extra = {}) => ({
@@ -86,13 +92,66 @@ function queryResult(records, { totalSize = records.length, done = true, next } 
   return { totalSize, done, ...(next ? { nextRecordsUrl: next } : {}), records };
 }
 
-const debugState = { traceUntil: null, logs: [id18('07L000000000001')] };
+// consoleUntil: a DEVELOPER_LOG trace flag as the Developer Console creates it (set by tests).
+export const debugState = { traceUntil: null, consoleUntil: null, logs: [id18('07L000000000001')] };
 const LOG_BODY = '62.0 APEX_CODE,FINEST;DB,INFO\n09:00:00.0 (100)|EXECUTION_STARTED\n09:00:00.0 (200)|CODE_UNIT_STARTED|[EXTERNAL]|execute_anonymous_apex\n09:00:00.0 (300)|SOQL_EXECUTE_BEGIN|[1]|Aggregations:0|SELECT Id FROM Account\n09:00:00.0 (400)|USER_DEBUG|[4]|DEBUG|Found 5 accounts\n09:00:00.0 (450)|USER_DEBUG|[5]|DEBUG|line one\nline two\n09:00:00.0 (500)|EXCEPTION_THROWN|[7]|System.NullPointerException: boom\n09:00:00.0 (600)|CODE_UNIT_FINISHED|execute_anonymous_apex\n';
+
+// Apex test runs (set by runTestsAsynchronous): queue polls go Processing -> Completed.
+export const testState = { runs: [], polls: 0 };
+const TEST_CLASS_BODY = '@isTest\nprivate class InvoiceServiceTest {\n  @isTest static void sendsInvoice() {}\n  @isTest static void failsWithoutAccount() {}\n}';
+const TEST_RESULTS = [
+  { attributes: {}, Id: '07M000000000001AAA', ApexClassId: '01p000000000003AAA', ApexClass: { Name: 'InvoiceServiceTest' }, MethodName: 'sendsInvoice', Outcome: 'Pass', Message: null, StackTrace: null, RunTime: 40 },
+  { attributes: {}, Id: '07M000000000002AAA', ApexClassId: '01p000000000003AAA', ApexClass: { Name: 'InvoiceServiceTest' }, MethodName: 'failsWithoutAccount', Outcome: 'Fail', Message: 'System.AssertException: Assertion Failed: Expected: 1, Actual: 0', StackTrace: 'Class.InvoiceServiceTest.failsWithoutAccount: line 4, column 1', RunTime: 25 }
+];
+// Salesforce dependency list (MetadataComponentDependency) for the mock components.
+const DEPENDENCIES = [
+  { from: ['01q000000000001AAA', 'CaseTrigger', 'ApexTrigger'], to: ['01p000000000001AAA', 'InvoiceService', 'ApexClass'] },
+  { from: ['066000000000001AAA', 'InvoicePdf', 'ApexPage'], to: ['01p000000000001AAA', 'InvoiceService', 'ApexClass'] },
+  { from: ['0Rb000000000001CAA', 'invoiceButton', 'LightningComponentBundle'], to: ['01p000000000001AAA', 'InvoiceService', 'ApexClass'] },
+  { from: ['01p000000000001AAA', 'InvoiceService', 'ApexClass'], to: ['00N000000000001AAA', 'Score__c', 'CustomField'] },
+  { from: ['03d000000000001AAA', 'Industry_Required', 'ValidationRule'], to: ['00N000000000001AAA', 'Score__c', 'CustomField'] }
+];
+function dependencyAnswer(q) {
+  const ids = [...q.matchAll(/'(\w{15,18})'/g)].map((match) => match[1]);
+  const uses = /WHERE MetadataComponentId/i.test(q);
+  return queryResult(DEPENDENCIES.filter((dep) => ids.includes(uses ? dep.from[0] : dep.to[0])).map((dep) => ({
+    attributes: {},
+    MetadataComponentId: dep.from[0], MetadataComponentName: dep.from[1], MetadataComponentType: dep.from[2], MetadataComponentNamespace: null,
+    RefMetadataComponentId: dep.to[0], RefMetadataComponentName: dep.to[1], RefMetadataComponentType: dep.to[2], RefMetadataComponentNamespace: null
+  })));
+}
 
 function soqlResponse(soql, org, tooling) {
   const q = soql.replace(/\s+/g, ' ');
+  if (/SELECT Id, Name, Body, LengthWithoutComments FROM ApexClass/i.test(q)) return queryResult([
+    { attributes: {}, Id: '01p000000000001AAA', Name: 'InvoiceService', Body: 'public with sharing class InvoiceService {\n  // @isTest in a comment\n}', LengthWithoutComments: 50 },
+    { attributes: {}, Id: '01p000000000003AAA', Name: 'InvoiceServiceTest', Body: TEST_CLASS_BODY, LengthWithoutComments: 80 },
+    { attributes: {}, Id: '01p000000000004AAA', Name: 'TestDataFactory', Body: '@isTest\npublic class TestDataFactory {\n  public static Account account() { return new Account(); }\n}', LengthWithoutComments: 60 }]);
+  if (/FROM ApexTestQueueItem/i.test(q)) {
+    const run = testState.runs.find((entry) => q.includes(entry.jobId));
+    if (!run) return queryResult([]);
+    testState.polls++;
+    return queryResult([{ attributes: {}, Id: '709000000000001AAA', ApexClassId: '01p000000000003AAA', ApexClass: { Name: 'InvoiceServiceTest' }, Status: testState.polls > 1 ? 'Completed' : 'Processing', ExtendedStatus: '(2/2)' }]);
+  }
+  if (/FROM ApexTestResult/i.test(q)) return queryResult(testState.runs.some((entry) => q.includes(entry.jobId)) && testState.polls > 1 ? TEST_RESULTS : []);
+  if (/FROM ApexTestRunResult/i.test(q)) return queryResult(testState.runs.map((run) => ({ attributes: {}, Id: '05m000000000001AAA', AsyncApexJobId: run.jobId, Status: 'Completed', StartTime: '2026-12-25T09:00:00.000+0000', EndTime: '2026-12-25T09:01:00.000+0000', ClassesEnqueued: 1, MethodsEnqueued: 2, MethodsCompleted: 2, MethodsFailed: 1 })));
+  if (tooling && /ApexOrgWideCoverage/i.test(q)) return queryResult([{ attributes: {}, PercentCovered: 78 }]);
+  if (tooling && /SELECT Coverage FROM ApexCodeCoverageAggregate/i.test(q)) return queryResult([{ attributes: {}, Coverage: { coveredLines: [1, 3, 4], uncoveredLines: [2] } }]);
+  if (tooling && /ApexClassOrTrigger\.Name.* FROM ApexCodeCoverageAggregate/i.test(q)) return queryResult([
+    { attributes: {}, ApexClassOrTriggerId: '01p000000000001AAA', ApexClassOrTrigger: { Name: 'InvoiceService' }, NumLinesCovered: 3, NumLinesUncovered: 1 },
+    { attributes: {}, ApexClassOrTriggerId: '01q000000000001AAA', ApexClassOrTrigger: { Name: 'CaseTrigger' }, NumLinesCovered: 1, NumLinesUncovered: 2 }]);
+  if (tooling && /FROM ApexCodeCoverage WHERE/i.test(q)) return queryResult([{ attributes: {}, ApexTestClassId: '01p000000000003AAA', ApexTestClass: { Name: 'InvoiceServiceTest' }, TestMethodName: 'sendsInvoice', NumLinesCovered: 3, NumLinesUncovered: 1 }]);
+  if (tooling && /FROM MetadataComponentDependency/i.test(q)) return dependencyAnswer(q);
+  if (/FROM ApexClass WHERE Name = /i.test(q)) return queryResult(/'InvoiceService'/.test(q) ? [{ attributes: {}, Id: '01p000000000001AAA', Name: 'InvoiceService', NamespacePrefix: null }] : []);
+  if (tooling && /FROM CustomField WHERE DeveloperName = 'Score' AND TableEnumOrId IN \('Account'\)/i.test(q)) return queryResult([{ attributes: {}, Id: '00N000000000001AAA', DeveloperName: 'Score', NamespacePrefix: null, TableEnumOrId: 'Account' }]);
+  if (tooling && /FROM CustomField/i.test(q)) return queryResult([]);
   if (/FROM ApexLog/i.test(q)) return queryResult(debugState.logs.map((id, i) => ({ attributes: {}, Id: id, LogUser: { Name: 'Ada Admin' }, Operation: i === 0 && debugState.logs.length > 1 ? '/services/data/v62.0/tooling/executeAnonymous/' : 'Api', Request: 'Api', Status: 'Success', LogLength: 2048, StartTime: '2026-12-23T09:00:00.000+0000', DurationMilliseconds: 42, Application: 'Unknown' })).slice(0, /LIMIT 1\b/.test(q) ? 1 : 100));
-  if (tooling && /FROM TraceFlag/i.test(q)) return queryResult(debugState.traceUntil ? [{ attributes: {}, Id: '7tf000000000001AAA', LogType: 'USER_DEBUG', StartDate: '2026-01-01T00:00:00.000+0000', ExpirationDate: debugState.traceUntil, DebugLevelId: '7dl000000000001AAA', DebugLevel: { DeveloperName: 'SFDW_Debug' } }] : []);
+  if (tooling && /FROM TraceFlag/i.test(q)) {
+    const flags = [];
+    if (debugState.traceUntil) flags.push({ attributes: {}, Id: '7tf000000000001AAA', LogType: 'USER_DEBUG', StartDate: '2026-01-01T00:00:00.000+0000', ExpirationDate: debugState.traceUntil, DebugLevelId: '7dl000000000001AAA', DebugLevel: { DeveloperName: 'SFDW_Debug' } });
+    if (debugState.consoleUntil && /DEVELOPER_LOG/.test(q)) flags.push({ attributes: {}, Id: '7tf000000000002AAA', LogType: 'DEVELOPER_LOG', StartDate: null, ExpirationDate: debugState.consoleUntil, DebugLevelId: '7dl000000000002AAA', DebugLevel: { DeveloperName: 'SFDC_DevConsole' } });
+    return queryResult(flags);
+  }
   if (tooling && /FROM DebugLevel/i.test(q)) return queryResult([]);
   if (/FROM Organization/i.test(q)) return queryResult([orgRecord(org)]);
   if (/FROM Account WHERE Name LIKE/i.test(q)) return queryResult([account(5)].map((record) => ({ ...record, LastModifiedDate: '2026-02-01T00:00:00.000+0000' })));
@@ -157,7 +216,11 @@ function soap(body) {
   if (body.includes('<met:describeMetadata>')) return SOAP_DESCRIBE;
   if (body.includes('<met:listMetadata>')) {
     if (body.includes('<met:type>ReportFolder</met:type>')) return listResponse([{ name: 'Finance', file: 'reports/Finance', id: '00l000000000001AAA', type: 'ReportFolder' }]);
-    if (body.includes('<met:type>Report</met:type>')) return listResponse([{ name: 'Finance/Monthly_Invoices', file: 'reports/Finance/Monthly_Invoices.report', id: '00O000000000001AAA', type: 'Report' }]);
+    if (body.includes('<met:type>Report</met:type>')) {
+      // Answers per folder, like Salesforce: "unfiled$public" is never listed as a ReportFolder but holds reports.
+      if (body.includes('<met:folder>unfiled$public</met:folder>')) return listResponse([{ name: 'unfiled$public/Pipeline_Unfiled', file: 'reports/unfiled$public/Pipeline_Unfiled.report', id: '00O000000000002AAA', type: 'Report' }]);
+      return listResponse([{ name: 'Finance/Monthly_Invoices', file: 'reports/Finance/Monthly_Invoices.report', id: '00O000000000001AAA', type: 'Report' }]);
+    }
     if (body.includes('<met:type>CustomObject</met:type>')) return listResponse([{ name: 'Invoice__c', file: 'objects/Invoice__c.object', id: '01I000000000001AAA', type: 'CustomObject' }, { name: 'Account', file: 'objects/Account.object', id: '', type: 'CustomObject' }]);
     return listResponse([]);
   }
@@ -185,7 +248,18 @@ export function handle({ host, method, path, headers, body }) {
     return json(401, [{ errorCode: 'INVALID_SESSION_ID', message: 'Session expired or invalid' }]);
   }
   const p = url.pathname.replace(/\/$/, '');
+  const fault = faults.find((entry) => (!entry.host || entry.host === host) && (!entry.method || entry.method === method) && entry.match.test(decodeURIComponent(path)));
+  // delayMs only: the normal answer, sent later (to test slow responses). With status: that answer instead.
+  if (fault?.status) return { ...json(fault.status, fault.body), delayMs: fault.delayMs || 0 };
+  if (fault?.delayMs) {
+    faults.splice(faults.indexOf(fault), 1);
+    const answer = handle({ host, method, path, headers, body });
+    requestLog.pop(); // the nested call logged the same request again
+    return { ...answer, delayMs: fault.delayMs };
+  }
 
+  // Used by the security test: the extension must not follow this redirect with the session.
+  if (p === `${BASE}/redirect-test`) return { status: 302, headers: { location: 'https://evil.example.com/steal' }, body: '' };
   if (p === '/services/data') {
     return json(200, ['60.0', '61.0', '62.0'].map((version) => ({ label: version === '62.0' ? "Winter '25" : `Release ${version}`, url: `/services/data/v${version}`, version })));
   }
@@ -236,12 +310,19 @@ export function handle({ host, method, path, headers, body }) {
     return result ? json(200, result) : json(400, [{ errorCode: 'MALFORMED_QUERY', message: `Mock does not know this query: ${url.searchParams.get('q')}` }]);
   }
   if (p === `${BASE}/recent`) return json(200, []);
+  if (/^\/services\/data\/v62\.0\/sobjects\/PermissionSet\/0PS\w+$/.test(p)) return json(200, { attributes: { type: 'PermissionSet' }, Id: p.split('/').pop(), PermissionsApiEnabled: true, PermissionsModifyAllData: false });
   if (/^\/services\/data\/v62\.0\/sobjects\/ApexLog\/\w+\/Body$/.test(p)) return { status: 200, headers: { 'content-type': 'text/plain' }, body: LOG_BODY };
   if (p === `${BASE}/tooling/executeAnonymous`) {
     const code = url.searchParams.get('anonymousBody') || '';
     debugState.logs.unshift(id18(`07L0000000000${String(debugState.logs.length + 1).padStart(2, '0')}`));
     if (code.includes('syntax error')) return json(200, { compiled: false, success: false, line: 3, column: 5, compileProblem: 'Unexpected token', exceptionMessage: null, exceptionStackTrace: null });
     return json(200, { compiled: true, success: true, line: -1, column: -1, compileProblem: null, exceptionMessage: null, exceptionStackTrace: null });
+  }
+  if (method === 'POST' && p === `${BASE}/tooling/runTestsAsynchronous`) {
+    const jobId = id18(`7070000000000${String(testState.runs.length + 1).padStart(2, '0')}`);
+    testState.runs.unshift({ jobId, body: JSON.parse(body || '{}') });
+    testState.polls = 0;
+    return json(200, jobId);
   }
   if (method === 'POST' && p === `${BASE}/tooling/sobjects/DebugLevel`) return json(201, { id: '7dl000000000001AAA', success: true, errors: [] });
   if (method === 'POST' && p === `${BASE}/tooling/sobjects/TraceFlag`) {
