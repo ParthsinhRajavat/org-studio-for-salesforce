@@ -272,7 +272,11 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .brand img { border-radius: 6px; background: #fff; padding: 2px; }
 .app-name { font-size: 16px; font-weight: 600; color: #fff; }
-.app-name-sub { font-size: 12px; font-weight: 400; opacity: 0.8; }
+.app-name-sub { font-size: 12px; font-weight: 400; color: rgba(255, 255, 255, 0.78); }
+/* "Salesforce" in its cloud blue (the word only, never the Salesforce logo: trademark). */
+.sf-word { color: #00a1e0; font-weight: 700; font-size: 13px; letter-spacing: 0.01em; }
+.landing .app-name-sub { font-size: 16px; color: var(--muted); }
+.landing .sf-word { font-size: 22px; color: var(--accent); }
 .header-icon {
   width: 34px;
   height: 34px;
@@ -473,15 +477,6 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
   flex-shrink: 0;
   background: var(--accent);
 }
-.tile-query-data { background: #3ba755; }
-.tile-api { background: #0176d3; }
-.tile-schema { background: #7f8de1; }
-.tile-code-automation { background: #ff5d2d; }
-.tile-metadata { background: #9050e9; }
-.tile-security { background: #04844b; }
-.tile-org { background: #bd8200; }
-.tile-utilities { background: #706e6b; }
-.tile-debug { background: #d4504c; }
 
 /* Cards and layouts */
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1046,8 +1041,6 @@ kbd {
 .tree-count.hit { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tree-count.error { background: var(--danger); border-color: var(--danger); color: #fff; }
 .tree-icon { width: 20px; height: 20px; font-size: 10px; }
-.type-class { background: #ff5d2d; } .type-trigger { background: #e4a201; } .type-lwc { background: #0176d3; }
-.type-aura { background: #9050e9; } .type-page { background: #04844b; } .type-component { background: #3ba755; } .type-static { background: #706e6b; }
 .tree-items { display: flex; flex-direction: column; margin: 0 0 6px 26px; border-left: 1px solid var(--border); padding-left: 4px; }
 .tree-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: var(--radius); }
 .tree-item.selected, .hit-line.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
@@ -1342,3 +1335,9 @@ body.soql-wrap .results-body .data-table .cell-long:hover { color: inherit; }
 .test-pass-row:last-child { border-bottom: 0; }
 .test-pass-mark { color: var(--success); font-weight: 700; }
 @media (max-width: 760px) { .test-picker-filter { width: 100%; } .test-methods { padding-left: 34px; } }
+
+/* Official Salesforce standard icons (lib/sf-icons.js): the SVG has its own padding, so it fills the colored square. */
+.sf-icon { overflow: hidden; padding: 0; }
+.sf-icon > img { width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
+:root[data-theme="dark"] .sf-icon { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] .sf-icon { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); } }

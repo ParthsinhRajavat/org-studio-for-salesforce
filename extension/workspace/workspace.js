@@ -6,6 +6,7 @@ import { loadOrgContext } from '../lib/org.js';
 import { getSettings, getWorkTabs, saveWorkTabs, getOrgAliases, setOrgAlias, orgIdKey, sanitizeAlias, MAX_ALIAS_LENGTH } from '../lib/storage.js';
 import { TOOLS, toolById, loadTool } from './tools/index.js';
 import { applyTheme, themeSwitch } from '../lib/theme.js';
+import { sfIcon } from '../lib/sf-icons.js';
 
 const LOCAL = 'local';
 const els = {
@@ -629,7 +630,7 @@ function buildSidebar() {
       dataset: { tool: tool.id },
       onClick: (event) => { if (event.ctrlKey || event.metaKey || event.shiftKey) openNew(tool.id); else openTool(tool.id); },
       onAuxclick: (event) => { if (event.button === 1) openNew(tool.id); }
-    }, h('span', { class: `nav-icon tile-${groupSlug(group)}`, 'aria-hidden': 'true' }, tool.icon), h('span', { class: 'nav-label' }, tool.label)))
+    }, sfIcon(tool.icon, 'nav-icon'), h('span', { class: 'nav-label' }, tool.label)))
   )));
 }
 
@@ -695,7 +696,7 @@ async function showTab(org, tab) {
         api.dispose?.();
         return;
       }
-      api.el.querySelector('.tool-header')?.prepend(h('span', { class: `icon-tile tile-${groupSlug(tool.group)}`, 'aria-hidden': 'true' }, tool.icon));
+      api.el.querySelector('.tool-header')?.prepend(sfIcon(tool.icon, 'icon-tile'));
       instance = { el: h('div', { class: 'tool', dataset: { tool: tool.id, tab: tab.id } }, api.el), api };
       tab.savedState = null;
       // Typing or switching anything in a tool saves the open tabs a moment later.
@@ -749,7 +750,7 @@ function newTabMenu(anchor) {
         menu.remove();
         openNew(tool.id);
       }
-    }, h('span', { class: `nav-icon tile-${groupSlug(tool.group)}`, 'aria-hidden': 'true' }, tool.icon), tool.id === 'soql' ? 'New SOQL query' : `New ${tool.label}`)),
+    }, sfIcon(tool.icon, 'nav-icon'), tool.id === 'soql' ? 'New SOQL query' : `New ${tool.label}`)),
     h('div', { class: 'tab-menu-hint' }, 'Tip: Ctrl+click or middle-click a menu item on the left to open it in a new tab.'));
   const box = anchor.getBoundingClientRect();
   menu.style.left = `${Math.min(box.left, window.innerWidth - 260)}px`;
@@ -814,7 +815,7 @@ function renderWorkTabs() {
           },
           onAuxclick: (event) => { if (event.button === 1) closeTab(owner, tab.id); },
           onContextmenu: (event) => { event.preventDefault(); tabContextMenu(owner, tab, event.clientX, event.clientY); }
-        }, h('span', { class: `work-tab-icon tile-${groupSlug(tool.group)}`, 'aria-hidden': 'true' }, tool.icon), h('span', { class: 'work-tab-title' }, tab.title)),
+        }, sfIcon(tool.icon, 'work-tab-icon'), h('span', { class: 'work-tab-title' }, tab.title)),
         h('button', {
           type: 'button',
           class: `work-tab-close${tab.dirty ? ' dirty' : ''}`,
@@ -839,7 +840,7 @@ function syncStripEdges(strip) {
 function renderLanding() {
   const list = h('div', { class: 'landing-orgs' }, spinner('Looking for logged-in orgs…'));
   replace(els.host, h('div', { class: 'landing' },
-    h('h1', {}, 'Org Studio for Salesforce'),
+    h('h1', {}, 'Org Studio ', h('span', { class: 'app-name-sub' }, 'for ', h('span', { class: 'sf-word' }, 'Salesforce'))),
     h('p', { class: 'muted' }, 'Uses your existing Salesforce browser login. Pick an org below, or use the local utilities on the left.'),
     list));
   sendToBackground({ type: 'list-orgs' }).then((orgs) => {

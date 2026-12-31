@@ -7,6 +7,7 @@ import { h, replace, button, spinner, errorBox, emptyState, badge, formatDateTim
 import { TYPES, TYPE_BY_ID, nameOf, languageFor, numberedCode, fileRank } from './code-types.js';
 import { isValidId } from '../../lib/salesforce-hosts.js';
 import { parseSearchInput, searchCode, groupHits, matchName } from '../../lib/code-search.js';
+import { sfIcon } from '../../lib/sf-icons.js';
 import { check, salesforceUrl } from './common.js';
 
 const TREE_LIMIT = 200;
@@ -218,7 +219,7 @@ export default {
         };
         const head = h('button', { type: 'button', class: `tree-head${open ? ' open' : ''}`, 'aria-expanded': String(open), onClick: toggle },
           h('span', { class: 'tree-caret', 'aria-hidden': 'true' }, '▸'),
-          h('span', { class: `nav-icon tree-icon type-${type.id}`, 'aria-hidden': 'true' }, type.icon),
+          sfIcon(type.icon, 'nav-icon tree-icon'),
           h('span', { class: 'tree-label' }, type.label),
           entry?.error
             ? h('span', { class: 'tree-count error', title: entry.error.message || String(entry.error) }, '!')
@@ -275,7 +276,7 @@ export default {
         const type = TYPE_BY_ID[group.type];
         return h('div', { class: 'hit-group' },
           h('div', { class: 'hit-head' },
-            h('span', { class: `nav-icon tree-icon type-${type.id}`, 'aria-hidden': 'true' }, type.icon),
+            sfIcon(type.icon, 'nav-icon tree-icon'),
             h('span', { class: 'tree-name' }, group.name),
             h('span', { class: 'spacer' }),
             group.exact ? null : badge('similar', 'warn'),
@@ -377,7 +378,7 @@ export default {
       replace(detail, spinner(`Loading ${nameOf(type, item)}…`));
       const name = nameOf(type, item);
       const head = h('div', { class: 'detail-head' },
-        h('span', { class: `nav-icon tree-icon type-${type.id}`, 'aria-hidden': 'true' }, type.icon),
+        sfIcon(type.icon, 'nav-icon tree-icon'),
         h('h2', { class: 'mono' }, name),
         badge(type.label.replace(/(Classe|Component|Trigger|Page|Resource)s$/, (m, word) => (word === 'Classe' ? 'Class' : word)), 'neutral'),
         item.ApiVersion ? badge(`v${item.ApiVersion}`, 'neutral') : null,

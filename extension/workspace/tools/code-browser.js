@@ -6,6 +6,7 @@ import { h, replace, button, spinner, errorBox, emptyState, dataTable, badge, fo
 import { isValidId } from '../../lib/salesforce-hosts.js';
 import { TYPE_BY_ID, nameOf, languageFor, numberedCode, fileRank } from './code-types.js';
 import { toolHeader, check, salesforceUrl } from './common.js';
+import { sfIcon } from '../../lib/sf-icons.js';
 
 // Setup page for each type. LWC and Aura bundles have no detail page of their own in Setup.
 const SETUP_PATH = {
@@ -66,7 +67,7 @@ export default {
       replace(detail, spinner(`Loading ${name}…`));
       const setupUrl = SETUP_PATH[type.id] ? `https://${client.host}${SETUP_PATH[type.id]}` : salesforceUrl({ host: client.host }, item.Id);
       const head = h('div', { class: 'detail-head' },
-        h('span', { class: `nav-icon tree-icon type-${type.id}`, 'aria-hidden': 'true' }, type.icon),
+        sfIcon(type.icon, 'nav-icon tree-icon'),
         h('h2', { class: 'mono' }, name),
         item.ApiVersion ? badge(`v${item.ApiVersion}`, 'neutral') : null,
         item.NamespacePrefix ? badge(item.NamespacePrefix, 'warn') : null,

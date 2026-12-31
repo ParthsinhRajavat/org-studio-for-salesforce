@@ -76,7 +76,7 @@ To work with another org, log in to it in the same Chrome profile and click **+*
 - **Strict page policy**: extension pages run only their own scripts (no inline or remote code, no plugins, no framing, no form posts).
 - **Local data**: settings, query history, saved queries and the text of your open tabs are stored only in your browser (never query results). Authorization and Cookie header lines are never kept in history. History can be turned off.
 - **Exports**: CSV and Excel copies guard against spreadsheet formulas.
-- **No outside services**: no server, no analytics and no third-party code. The extension has no runtime dependencies.
+- **No outside services**: no server, no analytics and no third-party code. The extension has no runtime dependencies. The only third-party files are the icons listed under Credits.
 
 ### Browser permissions
 
@@ -124,4 +124,8 @@ scripts/          icon generator
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the icons in `extension/icons/salesforce/` (see Credits).
+
+## Credits
+
+The tool icons in `extension/icons/salesforce/` are from the [Salesforce Lightning Design System](https://www.lightningdesignsystem.com/) (`@salesforce-ux/icons` 10.18.1), copyright Salesforce, used unchanged under the [Creative Commons Attribution-NoDerivatives 4.0 License](https://creativecommons.org/licenses/by-nd/4.0/) (see `extension/icons/salesforce/LICENSE.txt`). Their background colors are the official ones from `@salesforce-ux/design-system`. This project is not made, endorsed or supported by Salesforce.
