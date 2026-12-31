@@ -43,7 +43,6 @@ export default {
     let disposed = false;
     let pollTimer = null;
     let running = null;            // { jobId, started } while a run is followed
-    let failuresOnly = false;
     let testClasses = [];          // [{ Id, Name, methods }]
     const selected = new Map();    // classId -> null (all methods) | Set of method names
     let coverageRows = [];
@@ -52,89 +51,103 @@ export default {
     let lowOnly = false;
 
     // ---------- Run tab ----------
-    const classHost = h('div', { class: 'stack' }, spinner('Finding test classes…'));
-    const methodHost = h('div', { class: 'stack' }, emptyState('Click a test class to pick single test methods.'));
+    // One list: tick a class to run all its tests, or open it (▸) and tick single test methods.
+    // The bar under the list says what will run and holds the Run button.
+    const expanded = new Set();    // classIds whose test methods are shown
+    let classFilter = '';
+    const classHost = h('div', { class: 'test-picker-list' }, spinner('Finding test classes…'));
+    const classCount = h('span', { class: 'muted small' });
+    const filterInput = h('input', {
+      type: 'search', class: 'input input-sm test-picker-filter', placeholder: 'Filter classes or methods…', 'aria-label': 'Filter test classes or methods',
+      onInput: () => { classFilter = filterInput.value.trim().toLowerCase(); drawClasses(); }
+    });
+    const selectionText = h('strong', { class: 'test-picker-summary' }, 'No tests selected');
+    const runButton = button('Run tests', () => runSelected(), { kind: 'primary', disabled: true });
     const runHost = h('div', { class: 'stack' });
     const runView = latestOnlyView(runHost);
-    const historyHost = h('div', { class: 'stack' });
-    const runButton = button('Run selected', () => runSelected(), { kind: 'primary', disabled: true });
+    const historyHost = h('div');
+    let historyOpen = false;
 
-    const classTable = dataTable({
-      columns: [
-        {
-          key: 'pick', label: '✓', width: '36px', sortValue: (row) => (selected.has(row.Id) ? 0 : 1),
-          render: (row) => h('input', { type: 'checkbox', checked: selected.has(row.Id), 'aria-label': `Select ${row.Name}`, onChange: (event) => toggleClass(row, event.target.checked) })
-        },
-        { key: 'Name', label: 'Test class', render: (row) => h('span', { class: 'mono' }, row.Name) },
-        { key: 'count', label: 'Tests', sortValue: (row) => row.methods.length, render: (row) => String(row.methods.length) },
-        { key: 'picked', label: 'Will run', sortValue: (row) => pickedText(row), render: (row) => h('span', { class: 'small muted' }, pickedText(row)) }
-      ],
-      rows: [],
-      onRowClick: (row) => showMethods(row),
-      filterPlaceholder: 'Filter test classes…',
-      emptyText: 'No test classes match.',
-      toolbar: [
-        button('Select all shown', () => {
-          for (const row of classTable.getVisibleRows()) selected.set(row.Id, null);
-          refreshClasses();
-        }, { kind: 'ghost' }),
-        button('Clear', () => {
-          selected.clear();
-          refreshClasses();
-          replace(methodHost, emptyState('Click a test class to pick single test methods.'));
-        }, { kind: 'ghost' })
-      ]
-    });
+    const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+    // Test methods of a class that will run (empty set = class not selected).
+    const pickedMethods = (row) => (selected.has(row.Id) ? (selected.get(row.Id) || new Set(row.methods)) : new Set());
+    const selectedTestCount = () => testClasses.reduce((sum, row) => sum + pickedMethods(row).size, 0);
+    const nameMatches = (row) => row.Name.toLowerCase().includes(classFilter);
 
-    function pickedText(row) {
-      if (!selected.has(row.Id)) return '';
-      const methods = selected.get(row.Id);
-      return methods ? `${methods.size} of ${row.methods.length}` : 'all';
+    function visibleClasses() {
+      if (!classFilter) return testClasses;
+      return testClasses.filter((row) => nameMatches(row) || row.methods.some((name) => name.toLowerCase().includes(classFilter)));
     }
 
-    function toggleClass(row, on) {
-      if (on) selected.set(row.Id, null);
-      else selected.delete(row.Id);
+    function setPicked(row, picked) {
+      if (!picked.size) selected.delete(row.Id);
+      else selected.set(row.Id, picked.size === row.methods.length ? null : picked);
       refreshClasses();
-      if (methodHost.dataset.classId === row.Id) showMethods(row);
+    }
+
+    function toggleOpen(row) {
+      if (expanded.has(row.Id)) expanded.delete(row.Id);
+      else expanded.add(row.Id);
+      drawClasses();
+    }
+
+    function classRow(row) {
+      const picked = pickedMethods(row);
+      // A filter that only matches a method name opens the class so the match is visible.
+      const open = expanded.has(row.Id) || Boolean(classFilter && !nameMatches(row));
+      const all = picked.size === row.methods.length;
+      const box = h('input', {
+        type: 'checkbox', checked: all, 'aria-label': `Run all tests in ${row.Name}`, 'data-focus-key': `c:${row.Id}`,
+        onChange: () => setPicked(row, box.checked ? new Set(row.methods) : new Set())
+      });
+      box.indeterminate = picked.size > 0 && !all;
+      const countText = picked.size && !all ? `${picked.size} of ${plural(row.methods.length, 'test')}` : plural(row.methods.length, 'test');
+      return h('div', { class: `test-class${picked.size ? ' is-picked' : ''}` },
+        h('div', { class: 'test-class-row' },
+          h('button', {
+            type: 'button', class: 'test-expand', 'aria-expanded': String(open), 'data-focus-key': `e:${row.Id}`,
+            'aria-label': `${open ? 'Hide' : 'Show'} test methods of ${row.Name}`, title: open ? 'Hide test methods' : 'Pick single test methods',
+            onClick: () => toggleOpen(row)
+          }, open ? '▾' : '▸'),
+          h('label', { class: 'test-class-name' }, box, h('span', { class: 'mono' }, row.Name)),
+          h('button', { type: 'button', class: 'test-count', tabIndex: -1, title: 'Pick single test methods', onClick: () => toggleOpen(row) }, countText)),
+        open ? h('div', { class: 'test-methods' }, row.methods.map((name) => {
+          const methodBox = h('input', {
+            type: 'checkbox', checked: picked.has(name), 'data-focus-key': `m:${row.Id}:${name}`,
+            onChange: () => {
+              const next = new Set(pickedMethods(row));
+              if (methodBox.checked) next.add(name);
+              else next.delete(name);
+              setPicked(row, next);
+            }
+          });
+          return h('label', { class: 'test-method' }, methodBox, h('span', { class: 'mono' }, name));
+        })) : null);
+    }
+
+    function drawClasses() {
+      if (!testClasses.length) return;
+      const rows = visibleClasses();
+      classCount.textContent = rows.length === testClasses.length ? plural(testClasses.length, 'test class', 'test classes') : `${rows.length} of ${plural(testClasses.length, 'test class', 'test classes')}`;
+      // Redrawing keeps the list's scroll position and the focused box.
+      const top = classHost.scrollTop;
+      const focusKey = classHost.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
+      replace(classHost, rows.length ? rows.map(classRow) : emptyState('No test class or method matches the filter.'));
+      classHost.scrollTop = top;
+      if (focusKey) [...classHost.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey)?.focus();
     }
 
     function refreshClasses() {
-      classTable.setRows(testClasses);
-      const count = selected.size;
-      runButton.textContent = count ? `Run ${count} test class${count === 1 ? '' : 'es'}` : 'Run selected';
-      runButton.disabled = !count || Boolean(running);
-    }
-
-    function showMethods(row) {
-      methodHost.dataset.classId = row.Id;
-      const current = selected.has(row.Id) ? selected.get(row.Id) : new Set();
-      const isOn = (name) => current === null || current.has(name);
-      const boxes = row.methods.map((name) => check(name, {
-        checked: isOn(name),
-        onChange: () => {
-          const picked = boxes.filter((box) => box.input.checked).map((box) => box.textContent);
-          if (!picked.length) selected.delete(row.Id);
-          else selected.set(row.Id, picked.length === row.methods.length ? null : new Set(picked));
-          refreshClasses();
-        }
-      }));
-      const setAll = (on) => {
-        boxes.forEach((box) => { box.input.checked = on; });
-        toggleClass(row, on);
-      };
-      replace(methodHost, h('div', { class: 'panel stack' },
-        h('div', { class: 'row' },
-          h('h2', { class: 'mono' }, row.Name),
-          h('span', { class: 'spacer' }),
-          button('All', () => setAll(true), { kind: 'ghost' }),
-          button('None', () => setAll(false), { kind: 'ghost' })),
-        h('div', { class: 'muted small' }, 'Tick single test methods to run only those.'),
-        h('div', { class: 'stack' }, boxes)));
+      drawClasses();
+      const tests = selectedTestCount();
+      selectionText.textContent = tests ? `${plural(tests, 'test')} in ${plural(selected.size, 'class', 'classes')} selected` : 'No tests selected';
+      runButton.textContent = running ? 'Running…' : tests ? `Run ${plural(tests, 'test')}` : 'Run tests';
+      runButton.disabled = !tests || Boolean(running);
     }
 
     async function loadTestClasses() {
       replace(classHost, spinner('Finding test classes…'));
+      classCount.textContent = '';
       try {
         // Test classes are found by @isTest in their code: Salesforce has no "is test" field on ApexClass.
         // Only the org's own classes (no namespace): installed package tests cannot be read.
@@ -144,18 +157,23 @@ export default {
           .filter((record) => record.Body && record.Body !== '(hidden)' && isTestClass(record.Body))
           .map((record) => ({ Id: record.Id, Name: record.Name, methods: findTestMethods(record.Body) }))
           .filter((record) => record.methods.length);
-        const known = new Set(testClasses.map((row) => row.Id));
-        for (const id of [...selected.keys()]) if (!known.has(id)) selected.delete(id);
-        replace(classHost, testClasses.length ? classTable : emptyState('No test classes found in this org’s own code.'));
+        const known = new Map(testClasses.map((row) => [row.Id, row]));
+        for (const [id, methods] of [...selected]) {
+          const row = known.get(id);
+          if (!row) selected.delete(id);
+          else if (methods) setPicked(row, new Set([...methods].filter((name) => row.methods.includes(name))));
+        }
+        if (!testClasses.length) replace(classHost, emptyState('No test classes found in this org’s own code.'));
         refreshClasses();
       } catch (error) {
         replace(classHost, errorBox(error));
       }
     }
 
-    async function runSelected() {
+    // Runs the ticked tests, or the given selection (Run again / Run failed tests again).
+    async function runSelected(given = null) {
       if (running) return;
-      const selection = testClasses.filter((row) => selected.has(row.Id)).map((row) => ({
+      const selection = given || testClasses.filter((row) => selected.has(row.Id)).map((row) => ({
         classId: row.Id, name: row.Name, methods: selected.get(row.Id) ? [...selected.get(row.Id)] : null
       }));
       let body;
@@ -185,6 +203,21 @@ export default {
         running = null;
         refreshClasses();
       }
+    }
+
+    // The tests of a finished run as a selection; a class whose every test ran is sent whole.
+    function selectionFrom(results) {
+      const byClass = new Map();
+      for (const result of results) {
+        if (!SF_ID.test(result.ApexClassId || '') || !result.MethodName) continue;
+        if (!byClass.has(result.ApexClassId)) byClass.set(result.ApexClassId, { classId: result.ApexClassId, name: result.ApexClass?.Name || result.ApexClassId, methods: new Set() });
+        byClass.get(result.ApexClassId).methods.add(result.MethodName);
+      }
+      return [...byClass.values()].map((entry) => {
+        const known = testClasses.find((row) => row.Id === entry.classId);
+        const whole = known && known.methods.every((name) => entry.methods.has(name));
+        return { ...entry, methods: whole ? null : [...entry.methods] };
+      });
     }
 
     function stopFollowing() {
@@ -262,6 +295,8 @@ export default {
       const classErrors = queueItems.filter((item) => item.Status === 'Failed' && item.ExtendedStatus);
       const pending = queueItems.filter((item) => !QUEUE_DONE.includes(item.Status));
       const aborted = queueItems.some((item) => item.Status === 'Aborted');
+      const failures = results.filter((row) => row.Outcome !== 'Pass');
+      const passes = results.filter((row) => row.Outcome === 'Pass');
       let status;
       if (!finished) status = badge(`Running: ${progress.done} of ${progress.total} classes done`, 'info');
       else if (timedOut) status = badge('Still running after 60 min, stopped following', 'warn');
@@ -269,39 +304,43 @@ export default {
       else if (aborted) status = badge('Aborted', 'warn');
       else status = badge(summary.total ? 'All passed' : 'No results', summary.total ? 'success' : 'neutral');
 
-      const detail = h('div', { class: 'stack' });
-      const visible = () => (failuresOnly ? results.filter((row) => row.Outcome !== 'Pass') : results);
-      const table = dataTable({
-        columns: [
-          { key: 'class', label: 'Test class', sortValue: (row) => row.ApexClass?.Name || '', render: (row) => h('span', { class: 'mono' }, row.ApexClass?.Name || row.ApexClassId) },
-          { key: 'MethodName', label: 'Method', render: (row) => h('span', { class: 'mono' }, row.MethodName) },
-          { key: 'Outcome', label: 'Result', render: (row) => outcomeBadge(row.Outcome) },
-          { key: 'RunTime', label: 'Time (ms)', sortValue: (row) => Number(row.RunTime) || 0 },
-          { key: 'Message', label: 'Message', render: (row) => h('span', { class: 'small' }, String(row.Message || '').slice(0, 160)) }
-        ],
-        rows: visible(),
-        onRowClick: (row) => replace(detail, h('div', { class: 'panel stack' },
-          h('div', { class: 'row' }, h('h2', { class: 'mono' }, `${row.ApexClass?.Name || ''}.${row.MethodName}`), outcomeBadge(row.Outcome)),
-          row.Message ? h('pre', { class: 'test-stack' }, row.Message) : h('span', { class: 'muted' }, 'No message.'),
-          row.StackTrace ? h('div', { class: 'stack' }, h('strong', {}, 'Stack trace'), h('pre', { class: 'test-stack' }, row.StackTrace)) : null)),
-        filterPlaceholder: 'Filter results…',
-        emptyText: finished ? 'No test results.' : 'Waiting for the first results…'
-      });
-
-      return h('div', { class: 'panel stack' },
-        h('div', { class: 'row' },
-          h('h2', {}, 'Test run'),
-          status,
-          h('span', { class: 'muted small' }, `${summary.pass} passed · ${summary.fail} failed${summary.other ? ` · ${summary.other} other` : ''} · ${(summary.timeMs / 1000).toFixed(1)} s · run ${jobId}`),
+      const failedAgain = selectionFrom(failures);
+      const fullName = (row) => `${row.ApexClass?.Name || row.ApexClassId}.${row.MethodName}`;
+      const failureCard = (row) => h('div', { class: 'test-failure' },
+        h('div', { class: 'test-failure-head' },
+          outcomeBadge(row.Outcome),
+          h('strong', { class: 'mono' }, fullName(row)),
           h('span', { class: 'spacer' }),
-          check('Failures only', { checked: failuresOnly, onChange: (on) => { failuresOnly = on; table.setRows(visible()); } }),
+          row.RunTime !== undefined && row.RunTime !== null ? h('span', { class: 'muted small' }, `${row.RunTime} ms`) : null),
+        row.Message ? h('pre', { class: 'test-message' }, row.Message) : h('span', { class: 'muted small' }, 'No message.'),
+        row.StackTrace ? h('pre', { class: 'test-stack' }, row.StackTrace) : null);
+
+      return h('div', { class: 'panel stack test-run' },
+        h('div', { class: 'row' },
+          h('h2', { title: `Test run Id ${jobId}` }, 'Test results'),
+          status,
+          summary.total ? h('span', { class: 'test-counts' },
+            h('span', { class: 'test-count-pass' }, `${summary.pass} passed`), ' · ',
+            h('span', { class: summary.fail ? 'test-count-fail' : '' }, `${summary.fail} failed`),
+            summary.other ? ` · ${summary.other} other` : '',
+            h('span', { class: 'muted' }, ` · ${(summary.timeMs / 1000).toFixed(1)} s`)) : null,
+          h('span', { class: 'spacer' }),
           !finished && pending.length ? button('Abort run', () => abortRun(jobId, pending), { kind: 'ghost' }) : null,
+          finished && failedAgain.length ? button(`Run ${plural(failures.length, 'failed test')} again`, () => runSelected(failedAgain), { kind: 'secondary' }) : null,
+          finished && results.length ? button('Run all again', () => runSelected(selectionFrom(results)), { kind: 'ghost' }) : null,
           finished ? button('View coverage', () => { toolTabs.select('coverage'); loadCoverage(); }, { kind: 'ghost' }) : null),
         classErrors.length ? h('div', { class: 'error-box', role: 'alert' },
           h('strong', {}, 'Classes that could not run: '),
           classErrors.map((item) => h('div', { class: 'mono small' }, `${item.ApexClass?.Name || item.ApexClassId}: ${item.ExtendedStatus}`))) : null,
-        table,
-        detail);
+        !results.length ? h('div', { class: 'muted' }, finished ? 'No test results.' : 'Waiting for the first results…') : null,
+        failures.length ? h('div', { class: 'stack' }, failures.map(failureCard)) : null,
+        passes.length ? h('details', { class: 'test-passed', open: !failures.length && passes.length <= 30 },
+          h('summary', {}, `Passed (${passes.length})`),
+          h('div', { class: 'test-pass-list' }, passes.map((row) => h('div', { class: 'test-pass-row' },
+            h('span', { class: 'test-pass-mark', 'aria-hidden': 'true' }, '✓'),
+            h('span', { class: 'mono' }, fullName(row)),
+            h('span', { class: 'spacer' }),
+            h('span', { class: 'muted small' }, `${row.RunTime ?? 0} ms`))))) : null);
     }
 
     async function abortRun(jobId, pending) {
@@ -327,8 +366,9 @@ export default {
       try {
         const result = await client.query('SELECT Id, AsyncApexJobId, Status, StartTime, EndTime, ClassesEnqueued, MethodsEnqueued, MethodsCompleted, MethodsFailed FROM ApexTestRunResult ORDER BY StartTime DESC LIMIT 20');
         if (disposed) return;
-        replace(historyHost, h('div', { class: 'panel stack' },
-          h('h2', {}, 'Recent test runs'),
+        // Stays open or closed as the user left it when the list loads again (e.g. after a run).
+        const box = h('details', { class: 'panel test-history', open: historyOpen, onToggle: () => { historyOpen = box.open; } },
+          h('summary', {}, h('strong', {}, 'Recent test runs'), h('span', { class: 'muted small' }, ` (${result.records.length}) · click a run to see its results`)),
           dataTable({
             columns: [
               { key: 'StartTime', label: 'Started', render: (row) => formatDateTime(row.StartTime) },
@@ -341,7 +381,8 @@ export default {
             onRowClick: (row) => openHistory(row),
             filterPlaceholder: 'Filter runs…',
             emptyText: 'No test runs yet.'
-          })));
+          }));
+        replace(historyHost, box);
       } catch (error) {
         replace(historyHost, errorBox(error));
       }
@@ -359,10 +400,27 @@ export default {
     }
 
     const runTab = () => h('div', { class: 'stack' },
-      h('div', { class: 'row' },
-        runButton,
-        h('span', { class: 'muted small' }, 'Runs in the org after you confirm. Test data is rolled back by Salesforce.')),
-      h('div', { class: 'split-list' }, classHost, methodHost),
+      h('div', { class: 'panel test-picker' },
+        h('div', { class: 'test-picker-head' },
+          h('h2', {}, 'Choose tests'),
+          classCount,
+          h('span', { class: 'spacer' }),
+          filterInput,
+          button('Select all shown', () => {
+            for (const row of visibleClasses()) selected.set(row.Id, null);
+            refreshClasses();
+          }, { kind: 'ghost' }),
+          button('Clear', () => {
+            selected.clear();
+            refreshClasses();
+          }, { kind: 'ghost' })),
+        h('div', { class: 'muted small' }, 'Tick a class to run all its tests, or open it with ▸ to pick single test methods.'),
+        classHost,
+        h('div', { class: 'test-picker-foot' },
+          selectionText,
+          h('span', { class: 'muted small' }, 'You confirm before it runs. Salesforce rolls back test data.'),
+          h('span', { class: 'spacer' }),
+          runButton)),
       runHost,
       historyHost);
 

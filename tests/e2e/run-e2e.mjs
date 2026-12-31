@@ -605,35 +605,48 @@ await step('Apex triggers: events', async () => {
 await step('Apex Tests: test classes found, Cancel sends nothing, confirmed run with single methods, pass/fail, recent runs', async () => {
   await nav(page, 'Apex Tests & Coverage');
   const tool = page.locator('.tool[data-tool="apex-tests"]');
-  await tool.locator('td', { hasText: 'InvoiceServiceTest' }).waitFor({ timeout: 10000 });
-  assert(await tool.locator('td', { hasText: /^InvoiceService$/ }).count() === 0, 'normal class (with @isTest only in a comment) is not a test class');
-  assert(await tool.locator('td', { hasText: 'TestDataFactory' }).count() === 0, 'test helper without test methods is not listed');
-  const runButton = tool.getByRole('button', { name: /^Run (selected|\d+ test class)/ });
-  assert(await runButton.isDisabled(), 'Run is off until a class is selected');
-  await tool.locator('td', { hasText: 'InvoiceServiceTest' }).click();
-  await tool.locator('.check', { hasText: 'failsWithoutAccount' }).waitFor();
+  const classRow = (name) => tool.locator('.test-class', { has: page.locator('.test-class-name', { hasText: new RegExp(`^${name}$`) }) });
+  await classRow('InvoiceServiceTest').waitFor({ timeout: 10000 });
+  assert(await classRow('InvoiceService').count() === 0, 'normal class (with @isTest only in a comment) is not a test class');
+  assert(await classRow('TestDataFactory').count() === 0, 'test helper without test methods is not listed');
+  const runButton = tool.getByRole('button', { name: /^Run (tests|\d+ tests?)$/ });
+  assert(await runButton.isDisabled(), 'Run is off until a test is selected');
+  // The filter also finds method names and opens their class.
+  await tool.locator('.test-picker-filter').fill('sendsinv');
+  await tool.locator('.test-method', { hasText: 'sendsInvoice' }).waitFor();
+  await tool.locator('.test-picker-filter').fill('');
+  await classRow('InvoiceServiceTest').locator('.test-expand').click();
+  await tool.locator('.test-method', { hasText: 'failsWithoutAccount' }).waitFor();
   // Tick only one method: the run asks for that method only.
-  await tool.locator('.check', { hasText: 'sendsInvoice' }).locator('input').check();
-  await tool.getByText('1 of 2').waitFor();
+  await tool.locator('.test-method', { hasText: 'sendsInvoice' }).locator('input').check();
+  await tool.getByText('1 of 2 tests').waitFor();
+  await tool.getByText('1 test in 1 class selected').waitFor();
+  assert(await classRow('InvoiceServiceTest').locator('.test-class-name input').evaluate((box) => box.indeterminate), 'class box shows part selected');
   const before = requestLog.filter((entry) => entry.method === 'POST').length;
-  await tool.getByRole('button', { name: 'Run 1 test class' }).click();
+  await tool.getByRole('button', { name: 'Run 1 test', exact: true }).click();
   await page.locator('dialog .confirm-details', { hasText: 'InvoiceServiceTest (sendsInvoice)' }).waitFor();
   await page.locator('dialog .btn', { hasText: 'Cancel' }).click();
   assert(requestLog.filter((entry) => entry.method === 'POST').length === before, 'Cancel sends nothing');
-  await tool.locator('.check', { hasText: 'failsWithoutAccount' }).locator('input').check();
-  await tool.getByText(/^all$/).waitFor();
-  await tool.getByRole('button', { name: 'Run 1 test class' }).click();
+  await tool.locator('.test-method', { hasText: 'failsWithoutAccount' }).locator('input').check();
+  await tool.getByText('2 tests in 1 class selected').waitFor();
+  await tool.getByRole('button', { name: 'Run 2 tests' }).click();
   await page.locator('dialog .btn', { hasText: 'Run change' }).click();
   await tool.getByText('Running: 0 of 1 classes done').waitFor({ timeout: 10000 });
-  await tool.getByText('Failed', { exact: true }).waitFor({ timeout: 15000 });
+  await tool.locator('.test-run .badge', { hasText: /^Failed$/ }).waitFor({ timeout: 15000 });
   assert(testState.runs[0].body.classids === '01p000000000003AAA', `whole class sent as classids: ${JSON.stringify(testState.runs[0].body)}`);
   await tool.getByText('1 passed · 1 failed').waitFor();
-  await tool.locator('td', { hasText: 'failsWithoutAccount' }).click();
-  await tool.locator('.test-stack', { hasText: 'Class.InvoiceServiceTest.failsWithoutAccount: line 4' }).waitFor();
-  await tool.getByText('Failures only').click();
-  assert(await tool.locator('.panel .data-table td', { hasText: 'sendsInvoice' }).count() === 0, 'failures only hides passing tests');
-  await tool.getByText('Recent test runs').waitFor({ timeout: 10000 });
-  await tool.locator('td', { hasText: '1 of 2' }).count();
+  // Failures come first with message and stack trace shown at once; passed tests are folded.
+  await tool.locator('.test-failure', { hasText: 'InvoiceServiceTest.failsWithoutAccount' }).locator('.test-stack', { hasText: 'Class.InvoiceServiceTest.failsWithoutAccount: line 4' }).waitFor();
+  assert(await tool.locator('.test-failure', { hasText: 'sendsInvoice' }).count() === 0, 'a passing test is not shown as a failure');
+  await tool.locator('.test-passed summary', { hasText: 'Passed (1)' }).click();
+  await tool.locator('.test-pass-row', { hasText: 'InvoiceServiceTest.sendsInvoice' }).waitFor();
+  // Run failed tests again asks for exactly the failed method.
+  await tool.getByRole('button', { name: 'Run 1 failed test again' }).click();
+  await page.locator('dialog .confirm-details', { hasText: 'InvoiceServiceTest (failsWithoutAccount)' }).waitFor();
+  await page.locator('dialog .btn', { hasText: 'Cancel' }).click();
+  await tool.locator('.test-history summary', { hasText: 'Recent test runs' }).waitFor({ timeout: 10000 });
+  await tool.locator('.test-history summary').click();
+  await tool.locator('.test-history td', { hasText: '2 of 2' }).first().waitFor();
   await shot(page, '09-apex-tests');
 });
 
@@ -652,7 +665,7 @@ await step('Apex Coverage: org-wide percent, low coverage filter, covered and no
   await tool.locator('td', { hasText: 'sendsInvoice' }).waitFor();
   await shot(page, '09-apex-coverage');
   await tool.getByRole('button', { name: 'Select its 1 test class' }).click();
-  await tool.getByRole('button', { name: 'Run 1 test class' }).waitFor();
+  await tool.getByRole('button', { name: 'Run 2 tests' }).waitFor();
 });
 
 await step('Where Is This Used: Apex class used by / uses, custom field, standard field and unknown names explained, read-only', async () => {
