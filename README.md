@@ -4,6 +4,14 @@ Org Studio for Salesforce is a Chrome extension for Salesforce developers and ad
 
 It uses the Salesforce login you already have in Chrome. There is no separate login, no Connected App, no server and no tracking. Everything runs locally in your browser.
 
+## Why use it
+
+- **One tab instead of many**: SOQL, Apex, debug logs, tests, REST and schema without switching between Setup, the Developer Console and other tools.
+- **No setup**: uses your existing Chrome login. No Connected App, no CLI, no password.
+- **Private**: no server and no tracking. Your session and data never leave your browser except to your own Salesforce org.
+- **Safe by default**: every change asks first, and Production orgs require typing `PRODUCTION`.
+- **Free and open source** (MIT).
+
 ## Features
 
 **Query and data**
@@ -34,6 +42,7 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 
 **Workspace**
 - Several orgs open side by side.
+- Short names (aliases) for orgs: double-click an org tab or press F2 to rename it, so similar org names are easy to tell apart.
 - Editor-style tabs with a right-click menu (close, close others, close to the right or left).
 - Light, dark and system themes.
 - The left menu can be hidden to get more space.
@@ -44,7 +53,7 @@ It uses the Salesforce login you already have in Chrome. There is no separate lo
 
 ## Installation
 
-Org Studio is not on the Chrome Web Store. Install it from this repository:
+Org Studio is not on the Chrome Web Store yet. Install it from this repository:
 
 1. Download this repository (**Code > Download ZIP**) and unzip it, or clone it:
    ```
@@ -118,9 +127,13 @@ scripts/          icon generator
 
 - Static resource contents are not included in Code Search.
 - Code inside installed (managed) packages is usually locked by Salesforce and cannot be read.
-- Open tabs are not restored after the workspace tab is closed. History and saved queries are kept.
+- Query results are not kept after the workspace tab is closed (open tabs and their text are).
 - Where Is This Used relies on Salesforce's dependency list, which returns at most 2,000 rows per lookup and does not cover standard fields and objects, dynamic references or every metadata type.
 - Apex Tests lists only the org's own test classes (installed package tests cannot be read).
+
+## Feedback
+
+Found a bug or have an idea? Open an [issue](https://github.com/ParthsinhRajavat/org-studio-for-salesforce/issues). Pull requests are welcome.
 
 ## License
 
